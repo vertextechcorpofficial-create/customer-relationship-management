@@ -70,6 +70,7 @@ export interface Product {
     unit_count?: number | null;
     discount_type?: number | string | null;
     [key: string]: unknown;
+    uom_variants?: Product[];
 }
 
 export interface LineItem {
@@ -83,6 +84,7 @@ export interface LineItem {
     netAmount: number;
     totalAmount: number;
     discountAmount: number;
+    uomVariants?: Product[];
     savedNetAmount?: number;
     savedDiscountAmount?: number;
     savedAllocatedQty?: number;

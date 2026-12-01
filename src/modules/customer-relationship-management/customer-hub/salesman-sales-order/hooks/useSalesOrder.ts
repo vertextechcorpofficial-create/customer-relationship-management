@@ -956,7 +956,8 @@ export function useSalesOrder(salesOrderProvider = defaultProvider) {
 
         const id = Math.random().toString(36).substr(2, 9);
         const basePrice = Number(product.base_price) || 0;
-        const discounts = product.discounts || [];
+        const isHighestUom = String(uom).toUpperCase() === "BOX";
+        const discounts = isHighestUom ? (product.discounts || []) : [];
         const netUnitPrice = calculateChainNetPrice(basePrice, discounts);
         const totalAmount = basePrice * quantity;
         const netAmount = netUnitPrice * quantity;
@@ -972,6 +973,7 @@ export function useSalesOrder(salesOrderProvider = defaultProvider) {
             netAmount,
             totalAmount,
             discountAmount: totalAmount - netAmount
+            , uomVariants: product.uom_variants
         };
 
         setLineItems(prev => [...prev, newItem]);
@@ -1037,6 +1039,17 @@ export function useSalesOrder(salesOrderProvider = defaultProvider) {
         setAllocatedQuantities(prev => ({ ...prev, [id]: initialAlloc }));
     }, [lineItems]);
 
+    const updateLineItemUom = useCallback((id: string, variant: Product) => {
+        setLineItems(prev => prev.map(item => {
+            if (item.id !== id) return item;
+            const basePrice = Number(variant.base_price) || 0;
+            const isHighestUom = String(variant.uom || variant.uom_shortcut || "").toUpperCase() === "BOX";
+            const discounts = isHighestUom ? (variant.discounts || []) : [];
+            const netPrice = calculateChainNetPrice(basePrice, discounts);
+            return { ...item, product: variant, uom: variant.uom || variant.uom_shortcut || "PCS", uomVariants: item.uomVariants || variant.uom_variants, unitPrice: basePrice, discounts, discountType: isHighestUom ? variant.discount_level : undefined, totalAmount: basePrice * item.quantity, netAmount: netPrice * item.quantity, discountAmount: (basePrice - netPrice) * item.quantity };
+        }));
+    }, []);
+
     const summary = useMemo(() => {
         const preserveSavedPricing = !!existingOrderId && existingOrderStatus !== "Draft";
         // --- ORDERED TOTALS (The Customer's Request) ---
@@ -1085,11 +1098,21 @@ export function useSalesOrder(salesOrderProvider = defaultProvider) {
     }, [lineItems, allocatedQuantities, existingOrderId, existingOrderStatus]);
 
     const isValidAllocation = useMemo(() => {
+        const basePools = new Map<number, { planned: number; available: number }>();
+        lineItems.forEach(item => {
+            const key = Number(item.product.parent_id || item.product.product_id);
+            const unitCount = Number(item.product.unit_count || item.product.unit_of_measurement_count) || 1;
+            const pool = basePools.get(key) || { planned: 0, available: 0 };
+            pool.planned += (allocatedQuantities[item.id] ?? item.quantity) * unitCount;
+            pool.available = Math.max(pool.available, (Number(item.product.available_qty) || 0) * unitCount);
+            basePools.set(key, pool);
+        });
         return lineItems.every(item => {
             const allocated = allocatedQuantities[item.id] ?? item.quantity;
-            const available = Number(item.product.available_qty) || 0;
-            // Valid if non-negative, <= ordered AND <= available
-            return allocated >= 0 && allocated <= item.quantity && allocated <= available;
+            const key = Number(item.product.parent_id || item.product.product_id);
+            const pool = basePools.get(key)!;
+            // Validate each line and the shared SKU pool in base units.
+            return allocated >= 0 && allocated <= item.quantity && pool.planned <= pool.available;
         });
     }, [lineItems, allocatedQuantities]);
 
@@ -1179,8 +1202,12 @@ export function useSalesOrder(salesOrderProvider = defaultProvider) {
         const item = lineItems.find(li => li.id === id);
         if (!item) return;
 
-        const available = Number(item.product.available_qty) || 0;
-        const maxAllowed = Math.max(0, Math.min(item.quantity, available));
+        const key = Number(item.product.parent_id || item.product.product_id);
+        const unitCount = Number(item.product.unit_count || item.product.unit_of_measurement_count) || 1;
+        const poolItems = lineItems.filter(line => Number(line.product.parent_id || line.product.product_id) === key);
+        const baseAvailable = Math.max(...poolItems.map(line => (Number(line.product.available_qty) || 0) * (Number(line.product.unit_count || line.product.unit_of_measurement_count) || 1)), 0);
+        const otherPlanned = poolItems.filter(line => line.id !== id).reduce((sum, line) => sum + (allocatedQuantities[line.id] ?? line.quantity) * (Number(line.product.unit_count || line.product.unit_of_measurement_count) || 1), 0);
+        const maxAllowed = Math.max(0, Math.min(item.quantity, Math.floor(Math.max(0, baseAvailable - otherPlanned) / unitCount)));
 
         let finalQty = qty;
         if (finalQty > maxAllowed) finalQty = maxAllowed;
@@ -1312,7 +1339,7 @@ export function useSalesOrder(salesOrderProvider = defaultProvider) {
         supplierProducts, loadingProducts, refreshProducts,
         productSearch, setProductSearch,
         lineItems,
-        addProduct, removeLineItem, updateLineItemQty,
+        addProduct, removeLineItem, updateLineItemQty, updateLineItemUom,
         summary, isValidAllocation,
         isCheckout, setIsCheckout, isCheckoutLoading, orderNo, previewOrderNo, enterCheckout, allocatedQuantities, updateAllocatedQty,
         orderRemarks, setOrderRemarks,
