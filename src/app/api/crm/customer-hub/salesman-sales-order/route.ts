@@ -186,6 +186,7 @@ export async function POST(req: NextRequest) {
         if (!Array.isArray(catalog)) throw new ScopeError("Invalid product catalog", 503);
         const inventory = await readOrderData(req, { action: "cart_inventory", branch_id: header.branch_id, supplier_id: header.supplier_id, salesman_id: account.id });
         const quantities = new Map<number, number>();
+        const baseAvailability = new Map<number, number>();
         const detailIds = new Set<string>();
         const verifiedItems = items.map(item => {
             const product = catalog.find((p: Row) => Number(p.product_id) === item.product.product_id);
@@ -195,13 +196,19 @@ export async function POST(req: NextRequest) {
             if (item.detail_id) detailIds.add(String(item.detail_id));
             const preserve = existing && existing.order_status !== "Draft" && original;
             const unitPrice = preserve ? Number(original.unit_price) : Number(product.base_price);
-            const netUnit = preserve ? Number(original.net_amount) / Number(original.ordered_quantity) : calculateChainNetPrice(unitPrice, product.discounts || []);
+            const isHighestUom = String(product.uom || product.uom_shortcut || "").toUpperCase() === "BOX";
+            const discounts = isHighestUom ? (product.discounts || []) : [];
+            const netUnit = preserve ? Number(original.net_amount) / Number(original.ordered_quantity) : calculateChainNetPrice(unitPrice, discounts);
             if (!Number.isFinite(unitPrice) || !Number.isFinite(netUnit) || unitPrice < 0 || netUnit < 0) throw new ScopeError("Invalid authoritative price", 503);
             if (item.allocated_quantity > item.quantity) throw new ScopeError("Allocation exceeds ordered quantity", 400);
-            const total = (quantities.get(item.product.product_id) || 0) + item.allocated_quantity;
-            quantities.set(item.product.product_id, total);
-            if (total > Math.max(0, Number(inventory[item.product.product_id]?.available) || 0)) throw new ScopeError("Stock changed. Refresh inventory before submitting.", 409);
-            return { ...item, unitPrice, netAmount: netUnit * item.quantity, discounts: product.discounts,
+            const poolKey = Number(product.parent_id || product.product_id);
+            const unitCount = Math.max(1, Number(product.unit_count || product.unit_of_measurement_count) || 1);
+            const total = (quantities.get(poolKey) || 0) + item.allocated_quantity * unitCount;
+            quantities.set(poolKey, total);
+            const availableBase = Math.max(0, Number(inventory[item.product.product_id]?.available) || 0) * unitCount;
+            baseAvailability.set(poolKey, Math.max(baseAvailability.get(poolKey) || 0, availableBase));
+            if (total > (baseAvailability.get(poolKey) || 0)) throw new ScopeError("Stock changed. Refresh inventory before submitting.", 409);
+            return { ...item, unitPrice, netAmount: netUnit * item.quantity, discounts,
                 product: { product_id: item.product.product_id, discount_type: preserve ? original.discount_type : product.discount_type } };
         });
         if (verifiedItems.every(item => item.allocated_quantity === 0) && header.order_status !== "Draft") throw new ScopeError("Zero-allocation orders must remain Draft", 400);

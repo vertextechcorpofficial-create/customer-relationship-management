@@ -26,7 +26,7 @@ export default function SalesOrderWorkspace({ documentViewerUrl, provider = sale
         priceTypeId, priceTypeModels,
         supplierProducts, loadingProducts, refreshProducts,
         productSearch, setProductSearch,
-        lineItems, addProduct, removeLineItem, updateLineItemQty,
+        lineItems, addProduct, removeLineItem, updateLineItemQty, updateLineItemUom,
         summary,
         isCheckout, setIsCheckout, isCheckoutLoading, orderNo, previewOrderNo, enterCheckout, allocatedQuantities, updateAllocatedQty,
         orderRemarks, setOrderRemarks,
@@ -191,6 +191,7 @@ export default function SalesOrderWorkspace({ documentViewerUrl, provider = sale
                             addProduct={addProduct}
                             removeLineItem={removeLineItem}
                             updateLineItemQty={updateLineItemQty}
+                            updateLineItemUom={updateLineItemUom}
                             summary={summary}
                             onSubmit={enterCheckout}
                             submitting={submitting}

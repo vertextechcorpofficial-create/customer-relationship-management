@@ -20,6 +20,7 @@ interface SalesOrderEncodingProps {
     addProduct: (product: Product, qty: number, uom: string) => void;
     removeLineItem: (id: string) => void;
     updateLineItemQty: (id: string, qty: number) => void;
+    updateLineItemUom: (id: string, product: Product) => void;
     summary: { 
         totalAmount: number; 
         netAmount: number; 
@@ -41,13 +42,26 @@ interface SalesOrderEncodingProps {
 
 export function SalesOrderEncoding({
     products, loadingProducts, productSearch, setProductSearch, onRefreshProducts, lineItems,
-    addProduct, removeLineItem, updateLineItemQty,
+    addProduct, removeLineItem, updateLineItemQty, updateLineItemUom,
     summary, onSubmit, submitting, isCheckoutLoading
 }: SalesOrderEncodingProps) {
     const [showOnlyAvailable, setShowOnlyAvailable] = useState(false);
 
-    const displayProducts = Array.isArray(products)
-        ? products.filter(p => {
+    const groupedProducts = Array.isArray(products) ? Array.from(products.reduce((groups, product) => {
+        const key = String(product.parent_id || product.product_id);
+        const group = groups.get(key) || [];
+        group.push(product);
+        groups.set(key, group);
+        return groups;
+    }, new Map<string, Product[]>()).values()).map(variants => {
+        const rank = (uom?: string) => ({ BOX: 1, CASE: 1, CS: 1, TIE: 2, PACK: 3, PCK: 3, BNDL: 3, PCS: 4, PC: 4 }[String(uom || "").toUpperCase()] || 99);
+        const orderedVariants = variants.sort((a, b) => rank(a.uom || a.uom_shortcut) - rank(b.uom || b.uom_shortcut));
+        return {
+            ...orderedVariants[0],
+            uom_variants: orderedVariants,
+        };
+    }) : [];
+    const displayProducts = groupedProducts.filter(p => {
             const searchLower = productSearch.toLowerCase();
             const matchesSearch = !productSearch || 
                 p.display_name?.toLowerCase().includes(searchLower) ||
@@ -57,8 +71,7 @@ export function SalesOrderEncoding({
             // Availability Filter
             const matchesAvailability = !showOnlyAvailable || (Number(p.available_qty) || 0) > 0;
             return matchesSearch && matchesAvailability;
-        })
-        : [];
+        });
 
     return (
         <div className="grid grid-cols-1 xl:grid-cols-4 lg:grid-cols-3 gap-8">
@@ -226,9 +239,9 @@ export function SalesOrderEncoding({
                                             </TableCell>
 
                                             <TableCell className="text-center border-x border-muted/20">
-                                                <Badge variant="outline" className="text-[9px] font-bold px-1.5 py-0 border-slate-200 text-slate-500 whitespace-nowrap">
-                                                    {item.uom}
-                                                </Badge>
+                                                <select aria-label={`UOM for ${item.product.display_name}`} value={item.product.product_id} onChange={(event) => { const variant = item.uomVariants?.find(candidate => String(candidate.product_id) === event.target.value); if (variant) updateLineItemUom(item.id, variant); }} className="h-7 rounded-md border border-slate-200 bg-background px-2 text-[9px] font-bold">
+                                                    {(item.uomVariants || [item.product]).map(variant => <option key={variant.product_id} value={variant.product_id}>{variant.uom || variant.uom_shortcut || "PCS"}</option>)}
+                                                </select>
                                             </TableCell>
                                             <TableCell className="text-center text-[10px] font-black text-indigo-500 border-r border-muted/20">
                                                 {Number(item.product.unit_count) || 1}
