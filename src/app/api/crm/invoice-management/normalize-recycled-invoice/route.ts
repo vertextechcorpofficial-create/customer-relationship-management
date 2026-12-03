@@ -47,6 +47,7 @@ interface DirectusDetail {
 interface DirectusProduct {
     product_id: number;
     product_name: string;
+    unit_of_measurement?: { unit_shortcut?: string; unit_name?: string } | null;
 }
 
 interface DirectusOrder {
@@ -91,15 +92,15 @@ export async function GET(req: NextRequest) {
             const details: DirectusDetail[] = detailsJson.data || [];
 
             const productIds = Array.from(new Set(details.map((d) => d.product_id).filter(Boolean))) as number[];
-            const productMap: Record<number, string> = {};
+            const productMap: Record<number, DirectusProduct> = {};
             if (productIds.length > 0) {
                 try {
-                    const prodUrl = `${DIRECTUS_URL}/items/products?filter[product_id][_in]=${productIds.join(',')}&fields=product_id,product_name`;
+                    const prodUrl = `${DIRECTUS_URL}/items/products?filter[product_id][_in]=${productIds.join(',')}&fields=product_id,product_name,unit_of_measurement.unit_shortcut,unit_of_measurement.unit_name`;
                     const prodRes = await fetchWithRetry(prodUrl, { headers, cache: "no-store" });
                     const prodJson = await prodRes.json();
                     const products: DirectusProduct[] = prodJson.data || [];
                     products.forEach((p) => {
-                        productMap[p.product_id] = p.product_name;
+                        productMap[p.product_id] = p;
                     });
                 } catch {
                     // Ignore error if fetching products fails
@@ -108,7 +109,8 @@ export async function GET(req: NextRequest) {
 
             const enrichedDetails = details.map((d) => ({
                 ...d,
-                product_name: d.product_id ? productMap[d.product_id] || null : null
+                product_name: d.product_id ? productMap[d.product_id]?.product_name || null : null,
+                uom: d.product_id ? productMap[d.product_id]?.unit_of_measurement?.unit_shortcut || productMap[d.product_id]?.unit_of_measurement?.unit_name || null : null
             }));
 
             return NextResponse.json({ data: enrichedDetails });

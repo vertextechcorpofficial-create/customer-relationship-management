@@ -11,6 +11,7 @@ export interface NormalizeInvoice {
     is_pending_request: boolean;
     customer_code?: string;
     customer_name?: string;
+    is_demo?: boolean;
 }
 
 export interface InvoiceDetail {
@@ -22,6 +23,7 @@ export interface InvoiceDetail {
     quantity: number;
     unit_price: number;
     total_amount: number;
+    uom?: string;
     discount_amount?: number;
     gross_amount?: number;
 }

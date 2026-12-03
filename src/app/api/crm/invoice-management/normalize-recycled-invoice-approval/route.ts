@@ -291,23 +291,24 @@ export async function PATCH(req: NextRequest) {
                 warnings.push(`Failed to update sales invoice: ${errText}`);
             }
 
-            // 2. Update sales_order
-            const orderUpdatePayload = {
-                not_fulfilled_at: null
-            };
-
-            const orderPatchRes = await fetchWithRetry(
-                `${DIRECTUS_URL}/items/sales_order/${requestData.order_id}`,
-                {
-                    method: "PATCH",
-                    headers,
-                    body: JSON.stringify(orderUpdatePayload)
-                }
-            );
-
-            if (!orderPatchRes.ok) {
-                const errText = await orderPatchRes.text();
-                warnings.push(`Failed to update sales order: ${errText}`);
+            // Keep the parent order flagged while any sibling invoice remains
+            // recycled or unresolved. Only clear the flag after all linked
+            // invoices are normalized/resolved.
+            const orderRes = await fetchWithRetry(`${DIRECTUS_URL}/items/sales_order/${requestData.order_id}?fields=order_no`, { headers, cache: "no-store" });
+            const orderData = (await orderRes.json()).data as { order_no?: string } | undefined;
+            const orderNo = orderData?.order_no;
+            let hasPendingSibling = false;
+            if (orderNo) {
+                const siblingRes = await fetchWithRetry(`${DIRECTUS_URL}/items/sales_invoice?filter[order_id][_eq]=${encodeURIComponent(orderNo)}&filter[transaction_status][_in]=Not Delivered,Not Fulfilled&fields=invoice_id&limit=1`, { headers, cache: "no-store" });
+                const siblings = (await siblingRes.json()).data || [];
+                hasPendingSibling = siblings.some((sibling: { invoice_id?: number }) => Number(sibling.invoice_id) !== Number(requestData.invoice_id));
+            }
+            if (!hasPendingSibling) {
+                const orderPatchRes = await fetchWithRetry(
+                    `${DIRECTUS_URL}/items/sales_order/${requestData.order_id}`,
+                    { method: "PATCH", headers, body: JSON.stringify({ not_fulfilled_at: null }) }
+                );
+                if (!orderPatchRes.ok) warnings.push(`Failed to update sales order: ${await orderPatchRes.text()}`);
             }
 
             // 3. Update sales_order_details (Quantity deduction)

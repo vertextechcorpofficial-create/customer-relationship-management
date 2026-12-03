@@ -1,6 +1,11 @@
 import { useState, useCallback } from "react";
 import { NormalizeInvoice, InvoiceDetail } from "../types";
 
+const demoInvoices: NormalizeInvoice[] = [
+    { invoice_id: -1, invoice_no: "INV-DEMO-001", order_id: "CDO-DEMO-20261203-001", transaction_status: "Not Delivered", invoice_date: "2026-12-03", total_amount: 18450, order_status: "For Invoicing", not_fulfilled_at: "2026-12-03T09:15:00+08:00", is_pending_request: false, customer_code: "DEMO-001", customer_name: "Demo Customer Store", is_demo: true },
+    { invoice_id: -2, invoice_no: "INV-DEMO-002", order_id: "CDO-DEMO-20261203-002", transaction_status: "Not Fulfilled", invoice_date: "2026-12-03", total_amount: 9275.5, order_status: "For Invoicing", not_fulfilled_at: "2026-12-03T10:30:00+08:00", is_pending_request: true, customer_code: "DEMO-002", customer_name: "Sample Retail Account", is_demo: true },
+];
+
 export function useNormalizeRecycledInvoice() {
     const [invoices, setInvoices] = useState<NormalizeInvoice[]>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -16,7 +21,8 @@ export function useNormalizeRecycledInvoice() {
             const res = await fetch("/api/crm/invoice-management/normalize-recycled-invoice");
             if (!res.ok) throw new Error("Failed to fetch invoices");
             const json = await res.json();
-            setInvoices(json.data || []);
+            const rows = json.data || [];
+            setInvoices(rows.length ? rows : (process.env.NODE_ENV === "development" ? demoInvoices : []));
         } catch (err: unknown) {
             const message = err instanceof Error ? err.message : "Unknown error";
             setError(message);
@@ -40,11 +46,14 @@ export function useNormalizeRecycledInvoice() {
     }, []);
 
     const requestNormalization = useCallback(async (invoiceId: number, invoiceNo: string, orderId: number, remarks: string) => {
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 10000);
         try {
             const res = await fetch("/api/crm/invoice-management/normalize-recycled-invoice", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ invoice_id: invoiceId, invoice_no: invoiceNo, order_id: orderId, remarks })
+                body: JSON.stringify({ invoice_id: invoiceId, invoice_no: invoiceNo, order_id: orderId, remarks }),
+                signal: controller.signal
             });
             if (!res.ok) throw new Error("Failed to request normalization");
             
@@ -54,6 +63,8 @@ export function useNormalizeRecycledInvoice() {
         } catch (err: unknown) {
             console.error(err);
             return false;
+        } finally {
+            window.clearTimeout(timeout);
         }
     }, []);
 

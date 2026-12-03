@@ -32,6 +32,7 @@ export function NormalizeInvoiceTable() {
     }, [fetchInvoices]);
 
     const handleRowClick = (invoice: NormalizeInvoice) => {
+        if (invoice.is_demo) return;
         setSelectedInvoice(invoice);
         fetchInvoiceDetails(invoice.invoice_id);
     };
@@ -105,7 +106,7 @@ export function NormalizeInvoiceTable() {
                         <thead className="bg-gray-50 text-gray-700 border-b">
                             <tr>
                                 <th className="px-4 py-3">Invoice No</th>
-                                <th className="px-4 py-3">Order Name</th>
+                                <th className="px-4 py-3">Order No.</th>
                                 <th className="px-4 py-3">Customer</th>
                                 <th className="px-4 py-3">Transaction Status</th>
                                 <th className="px-4 py-3">Order Status</th>
@@ -155,8 +156,9 @@ export function NormalizeInvoiceTable() {
                                                 variant="outline" 
                                                 size="sm" 
                                                 onClick={() => handleRowClick(inv)}
+                                                disabled={inv.is_demo}
                                             >
-                                                View
+                                                {inv.is_demo ? "Preview" : "View"}
                                             </Button>
                                         </td>
                                     </tr>
