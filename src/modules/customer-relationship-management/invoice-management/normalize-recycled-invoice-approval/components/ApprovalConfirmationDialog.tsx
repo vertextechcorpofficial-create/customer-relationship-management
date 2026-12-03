@@ -72,12 +72,11 @@ export function ApprovalConfirmationDialog({ isOpen, onOpenChange, target, actio
                                 </div>
                                 <div className="border rounded-md max-h-[250px] overflow-y-auto">
                                     <table className="w-full text-xs text-left">
-                                        <thead className="bg-muted/50 text-muted-foreground sticky top-0">
+                                        <thead className="sticky top-0 z-10 bg-white text-muted-foreground">
                                             <tr>
                                                 <th className="font-medium p-2">Product Name</th>
                                                 <th className="font-medium p-2 text-right">UOM</th>
                                                 <th className="font-medium p-2 text-right">Qty</th>
-                                                <th className="font-medium p-2 text-right">UOM</th>
                                                 <th className="font-medium p-2 text-right">Unit Price</th>
                                                 <th className="font-medium p-2 text-right">Total</th>
                                             </tr>
@@ -90,7 +89,6 @@ export function ApprovalConfirmationDialog({ isOpen, onOpenChange, target, actio
                                                     </td>
                                                     <td className="p-2 text-right">{item.uom || "—"}</td>
                                                     <td className="p-2 text-right">{item.quantity}</td>
-                                                    <td className="p-2 text-right">{item.uom || "—"}</td>
                                                     <td className="p-2 text-right">
                                                         {item.unit_price?.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                                                     </td>

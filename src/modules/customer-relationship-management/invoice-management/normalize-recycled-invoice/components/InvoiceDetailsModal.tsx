@@ -50,7 +50,7 @@ export function InvoiceDetailsModal({ isOpen, onClose, invoice, details, isLoadi
                 
                 <div className="p-6 overflow-y-auto flex-1">
                     <div className="mb-6 grid grid-cols-2 gap-4 text-sm">
-                        <div><span className="text-gray-500">Order Name:</span> {invoice.order_id}</div>
+                        <div><span className="text-gray-500">Order No.:</span> {invoice.order_id}</div>
                         <div><span className="text-gray-500">Transaction Status:</span> {invoice.transaction_status}</div>
                         <div><span className="text-gray-500">Order Status:</span> {invoice.order_status}</div>
                         <div><span className="text-gray-500">Not Fulfilled At:</span> {new Date(invoice.not_fulfilled_at).toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true })}</div>
@@ -64,7 +64,8 @@ export function InvoiceDetailsModal({ isOpen, onClose, invoice, details, isLoadi
                             <table className="w-full text-sm text-left border">
                                 <thead className="bg-gray-50 text-gray-700 border-b">
                                     <tr>
-                                        <th className="px-4 py-2">Product Name</th>
+                                         <th className="px-4 py-2">Product Name</th>
+                                         <th className="px-4 py-2 text-right">UOM</th>
                                         <th className="px-4 py-2 text-right">Quantity</th>
                                         <th className="px-4 py-2 text-right">Unit Price</th>
                                         <th className="px-4 py-2 text-right">Total Amount</th>
@@ -76,13 +77,14 @@ export function InvoiceDetailsModal({ isOpen, onClose, invoice, details, isLoadi
                                             <td className="px-4 py-2">
                                                 {d.product_name ? `${d.product_name} (${d.product_id})` : d.product_id}
                                             </td>
-                                            <td className="px-4 py-2 text-right">{d.quantity}</td>
+                                             <td className="px-4 py-2 text-right">{d.uom || "—"}</td>
+                                             <td className="px-4 py-2 text-right">{d.quantity}</td>
                                             <td className="px-4 py-2 text-right">₱{d.unit_price?.toFixed(2)}</td>
                                             <td className="px-4 py-2 text-right">₱{d.total_amount?.toFixed(2)}</td>
                                         </tr>
                                     ))}
                                     {details.length === 0 && (
-                                        <tr><td colSpan={4} className="px-4 py-8 text-center text-gray-500">No items found</td></tr>
+                                        <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-500">No items found</td></tr>
                                     )}
                                 </tbody>
                             </table>

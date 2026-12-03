@@ -27,11 +27,14 @@ export function useNormalizeApproval() {
     const executeAction = useCallback(async (id: number, action: "Approved" | "Rejected") => {
         if (isProcessing) return false;
         setIsProcessing(true);
+        const controller = new AbortController();
+        const timeout = window.setTimeout(() => controller.abort(), 10000);
         try {
             const res = await fetch("/api/crm/invoice-management/normalize-recycled-invoice-approval", {
                 method: "PATCH",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ id, action })
+                body: JSON.stringify({ id, action }),
+                signal: controller.signal
             });
 
             if (!res.ok) {
@@ -52,6 +55,7 @@ export function useNormalizeApproval() {
             toast.error(message);
             return false;
         } finally {
+            window.clearTimeout(timeout);
             setIsProcessing(false);
         }
     }, [isProcessing]);
