@@ -9,7 +9,8 @@
     "postbuild": "shx mkdir -p .next/standalone/.next && shx cp -r .next/static .next/standalone/.next/static && shx cp -r public/. .next/standalone/public && node -e \"if(require('fs').existsSync('.env.local'))require('fs').copyFileSync('.env.local','.next/standalone/.env.local')\"",
     "start": "node .next/standalone/server.js",
     "lint": "eslint",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-test-module-mocks --import ./scripts/node-test-hooks.mjs --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@base-ui/react": "^1.2.0",
