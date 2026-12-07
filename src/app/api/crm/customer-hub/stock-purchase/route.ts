@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { latestPriceOverrides, type PriceOverrideRow } from "@/app/api/crm/customer-hub/create-sales-order/latestPriceOverrides";
+import { directusFileUrl, isDirectusFileId } from "@/lib/directus-file";
 
 const COOKIE_NAME = "vos_access_token";
 const DIRECTUS_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -182,9 +183,9 @@ export async function GET(req: NextRequest) {
 
         if (type === "asset") {
             const id = searchParams.get("id");
-            if (!id) return NextResponse.json({ error: "Asset ID is required" }, { status: 400 });
+            if (!isDirectusFileId(id)) return NextResponse.json({ error: "A valid asset id is required" }, { status: 400 });
 
-            const res = await fetch(`${DIRECTUS_URL}/assets/${id}`, { headers: fetchHeaders });
+            const res = await fetch(directusFileUrl(id), { headers: fetchHeaders });
             if (!res.ok) return NextResponse.json({ error: "Asset not found" }, { status: 404 });
 
             const blob = await res.blob();
