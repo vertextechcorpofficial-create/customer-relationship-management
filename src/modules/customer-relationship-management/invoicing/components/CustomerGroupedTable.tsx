@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState } from "react";
 import {
     Table,
     TableBody,
@@ -37,20 +37,6 @@ export const CustomerGroupedTable: React.FC<CustomerGroupedTableProps> = ({ grou
     const [isWarningOpen, setIsWarningOpen] = useState(false);
     const [warningMessage, setWarningMessage] = useState("");
 
-    const { hasAnyGlobalVoid, hasAnyGlobalRecycled } = useMemo(() => {
-        let hasVoid = false;
-        let hasRecycled = false;
-        for (const group of groups) {
-            for (const order of group.orders) {
-                const isOrderVoid = !!order.pending_void_invoices && order.pending_void_invoices.length > 0;
-                const isOrderRecycled = !!order.pending_existing_invoices && order.pending_existing_invoices.length > 0;
-                if (isOrderVoid) hasVoid = true;
-                if (isOrderRecycled) hasRecycled = true;
-            }
-        }
-        return { hasAnyGlobalVoid: hasVoid, hasAnyGlobalRecycled: hasRecycled };
-    }, [groups]);
-
     const toggleGroup = (customerCode: string) => {
         const newExpanded = new Set(expandedGroups);
         if (newExpanded.has(customerCode)) {
@@ -81,19 +67,6 @@ export const CustomerGroupedTable: React.FC<CustomerGroupedTableProps> = ({ grou
             setIsWarningOpen(true);
             return;
         }
-
-        if (!isOrderVoid && !isOrderAccepted && hasAnyGlobalVoid) {
-            setWarningMessage("Please process all pending Void invoices first before opening Recycled or Normal orders.");
-            setIsWarningOpen(true);
-            return;
-        }
-
-        if (!isOrderVoid && !isOrderRecycled && !isOrderAccepted && hasAnyGlobalRecycled) {
-            setWarningMessage("Please process all pending Recycled invoices first before opening Normal orders.");
-            setIsWarningOpen(true);
-            return;
-        }
-
         setSelectedOrder(order);
         setIsModalOpen(true);
     };
