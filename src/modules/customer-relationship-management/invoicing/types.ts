@@ -80,6 +80,10 @@ export interface SalesOrder {
 
     // Void re-invoicing — voided invoice that needs replacement
     void_invoices?: { id: number; display_no: string }[];
+    // Only invoices with unresolved cancellation/normalization requests lock access.
+    pending_void_invoices?: { id: number; display_no: string }[];
+    pending_existing_invoices?: { id: number; display_no: string }[];
+    has_approved_invoice_request?: boolean;
 
     // Relationships (nested from Directus)
     supplier_id: Supplier | null;

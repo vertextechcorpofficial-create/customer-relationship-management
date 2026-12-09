@@ -4,6 +4,11 @@ import type { AllocationContext, AllocationSnapshot } from "../types";
 const BASE = "/api/crm/customer-hub/allocations";
 async function read<T>(url: string, signal?: AbortSignal): Promise<T> {
     const response = await fetch(url, { cache: "no-store", signal });
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+        await response.text();
+        throw new Error(`Allocation API unavailable (${response.status}). Expected JSON from ${url}, received ${contentType || "an HTML response"}.`);
+    }
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || "Allocation data is unavailable");
     return data;
