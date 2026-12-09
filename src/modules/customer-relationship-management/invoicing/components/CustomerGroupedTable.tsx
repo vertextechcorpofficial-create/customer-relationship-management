@@ -67,7 +67,6 @@ export const CustomerGroupedTable: React.FC<CustomerGroupedTableProps> = ({ grou
             setIsWarningOpen(true);
             return;
         }
-
         setSelectedOrder(order);
         setIsModalOpen(true);
     };
