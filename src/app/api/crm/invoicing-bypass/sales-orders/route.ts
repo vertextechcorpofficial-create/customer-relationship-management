@@ -110,6 +110,8 @@ export async function GET(req: NextRequest) {
         const allOrderNos = orders.map((o: { order_no: string }) => o.order_no).join(",");
         const recycledInvoiceMap = new Map<string, { invoice_id: number; invoice_no: string }[]>();
         const voidInvoiceMap = new Map<string, { invoice_id: number; invoice_no: string }[]>();
+        const invoiceRequestStatuses = new Map<number, string[]>();
+        const approvedRequestOrderNos = new Set<string>();
         if (allOrderNos) {
             const invoiceRes = await fetch(
                 `${DIRECTUS_BASE}/items/sales_invoice?filter[order_id][_in]=${encodeURIComponent(allOrderNos)}&filter[isReplaced][_neq]=1&fields=invoice_id,order_id,invoice_no,transaction_status&limit=-1`,
@@ -130,8 +132,50 @@ export async function GET(req: NextRequest) {
                         recycledInvoiceMap.set(inv.order_id, list);
                     }
                 }
+
+                // A void/recycled invoice is only a global blocker while its
+                // related approval request is unresolved. Approved requests
+                // must not lock otherwise accessible orders.
+                const invoiceIds = (invoiceData.data || [])
+                    .map((inv: { invoice_id?: number }) => inv.invoice_id)
+                    .filter((id: number | undefined): id is number => id !== undefined && id !== null);
+                if (invoiceIds.length > 0) {
+                    const requestQueries = [
+                        `${DIRECTUS_BASE}/items/invoice_cancellation_requests?filter[invoice_id][_in]=${encodeURIComponent(invoiceIds.join(","))}&fields=invoice_id,status&limit=-1`,
+                        `${DIRECTUS_BASE}/items/normalize_recycled_invoice_requests?filter[invoice_id][_in]=${encodeURIComponent(invoiceIds.join(","))}&fields=invoice_id,status&limit=-1`,
+                    ];
+                    const requestResponses = await Promise.all(requestQueries.map((requestUrl) =>
+                        fetch(requestUrl, { headers: directusHeaders(), cache: "no-store" }).catch(() => null)
+                    ));
+                    for (const requestResponse of requestResponses) {
+                        if (!requestResponse?.ok) continue;
+                        const requestData = await requestResponse.json();
+                        for (const request of (requestData.data || [])) {
+                            const id = Number(request.invoice_id);
+                            if (!Number.isFinite(id)) continue;
+                            const statuses = invoiceRequestStatuses.get(id) || [];
+                            statuses.push(String(request.status || ""));
+                            invoiceRequestStatuses.set(id, statuses);
+                        }
+                    }
+                    for (const invoice of (invoiceData.data || [])) {
+                        const statuses = (invoiceRequestStatuses.get(Number(invoice.invoice_id)) || [])
+                            .map((status) => String(status).trim().toUpperCase());
+                        const hasApproved = statuses.includes("APPROVED") || statuses.includes("ACCEPTED");
+                        const hasPending = statuses.includes("PENDING");
+                        if (hasApproved && !hasPending) approvedRequestOrderNos.add(String(invoice.order_id));
+                    }
+                }
             }
         }
+
+        const isInvoicePending = (invoiceId: number) => {
+            const statuses = invoiceRequestStatuses.get(invoiceId) || [];
+            if (statuses.length === 0) return true;
+            const normalized = statuses.map((status) => status.trim().toUpperCase());
+            const isApproved = normalized.includes("APPROVED") || normalized.includes("ACCEPTED");
+            return normalized.includes("PENDING") || !isApproved;
+        };
 
         // ── 3. Build enriched response ────────────────────────────────────────
         const enrichedOrders = orders.map((o: { order_no: string; customer_code: string; not_fulfilled_at?: string } & Record<string, unknown>) => {
@@ -139,6 +183,8 @@ export async function GET(req: NextRequest) {
             const existingInvoices = voidInvoices.length === 0 && o.not_fulfilled_at
                 ? recycledInvoiceMap.get(o.order_no) || []
                 : [];
+            const pendingVoidInvoices = voidInvoices.filter((invoice) => isInvoicePending(invoice.invoice_id));
+            const pendingExistingInvoices = existingInvoices.filter((invoice) => isInvoicePending(invoice.invoice_id));
 
             return {
                 ...o,
@@ -151,8 +197,11 @@ export async function GET(req: NextRequest) {
                 existing_invoice_no: existingInvoices[0]?.invoice_id ?? null,
                 existing_invoice_display_no: existingInvoices[0]?.invoice_no ?? null,
                 existing_invoices: existingInvoices.map(inv => ({ id: inv.invoice_id, display_no: inv.invoice_no })),
+                pending_existing_invoices: pendingExistingInvoices.map(inv => ({ id: inv.invoice_id, display_no: inv.invoice_no })),
+                has_approved_invoice_request: approvedRequestOrderNos.has(o.order_no),
                 // Void invoice fields
                 void_invoices: voidInvoices.map(inv => ({ id: inv.invoice_id, display_no: inv.invoice_no })),
+                pending_void_invoices: pendingVoidInvoices.map(inv => ({ id: inv.invoice_id, display_no: inv.invoice_no })),
             };
         });
 

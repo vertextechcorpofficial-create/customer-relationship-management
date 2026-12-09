@@ -42,8 +42,8 @@ export const CustomerGroupedTable: React.FC<CustomerGroupedTableProps> = ({ grou
         let hasRecycled = false;
         for (const group of groups) {
             for (const order of group.orders) {
-                const isOrderVoid = !!order.void_invoices && order.void_invoices.length > 0;
-                const isOrderRecycled = (order.existing_invoices && order.existing_invoices.length > 0) || !!order.existing_invoice_no || !!order.existing_invoice_display_no;
+                const isOrderVoid = !!order.pending_void_invoices && order.pending_void_invoices.length > 0;
+                const isOrderRecycled = !!order.pending_existing_invoices && order.pending_existing_invoices.length > 0;
                 if (isOrderVoid) hasVoid = true;
                 if (isOrderRecycled) hasRecycled = true;
             }
@@ -72,14 +72,23 @@ export const CustomerGroupedTable: React.FC<CustomerGroupedTableProps> = ({ grou
     const handleRowClick = (order: SalesOrder) => {
         const isOrderVoid = !!order.void_invoices && order.void_invoices.length > 0;
         const isOrderRecycled = (order.existing_invoices && order.existing_invoices.length > 0) || !!order.existing_invoice_no || !!order.existing_invoice_display_no;
+        const isOrderPendingVoid = !!order.pending_void_invoices && order.pending_void_invoices.length > 0;
+        const isOrderPendingRecycled = !!order.pending_existing_invoices && order.pending_existing_invoices.length > 0;
+        const isOrderAccepted = (isOrderVoid || isOrderRecycled || order.has_approved_invoice_request) && !isOrderPendingVoid && !isOrderPendingRecycled;
 
-        if (!isOrderVoid && hasAnyGlobalVoid) {
+        if (isOrderPendingRecycled && !isOrderAccepted) {
+            setWarningMessage("This order has a pending Recycled invoice normalization request and cannot be opened yet.");
+            setIsWarningOpen(true);
+            return;
+        }
+
+        if (!isOrderVoid && !isOrderAccepted && hasAnyGlobalVoid) {
             setWarningMessage("Please process all pending Void invoices first before opening Recycled or Normal orders.");
             setIsWarningOpen(true);
             return;
         }
 
-        if (!isOrderVoid && !isOrderRecycled && hasAnyGlobalRecycled) {
+        if (!isOrderVoid && !isOrderRecycled && !isOrderAccepted && hasAnyGlobalRecycled) {
             setWarningMessage("Please process all pending Recycled invoices first before opening Normal orders.");
             setIsWarningOpen(true);
             return;

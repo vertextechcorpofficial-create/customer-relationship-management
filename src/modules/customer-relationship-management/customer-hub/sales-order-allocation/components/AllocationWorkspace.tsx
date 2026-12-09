@@ -32,7 +32,6 @@ import type {
 } from "../types";
 import { Matrix } from "./AllocationMatrix";
 
-type View = "product" | "order" | "review" | "matrix";
 type ProductRow = {
   key: string;
   warehouseId: number;
@@ -78,7 +77,6 @@ const orderStateTone = (state: AllocationOrder["allocationState"]) =>
 
 export default function AllocationWorkspace() {
   const workspace = useAllocationWorkspace();
-  const [view, setView] = useState<View>("order");
   if (workspace.loading && !workspace.snapshot)
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -96,8 +94,6 @@ export default function AllocationWorkspace() {
     <Workspace
       snapshot={workspace.snapshot}
       warehouses={workspace.context?.warehouses || []}
-      view={view}
-      setView={setView}
       onRefresh={workspace.refresh}
     />
   );
@@ -106,14 +102,10 @@ export default function AllocationWorkspace() {
 function Workspace({
   snapshot,
   warehouses,
-  view,
-  setView,
   onRefresh,
 }: {
   snapshot: AllocationSnapshot;
   warehouses: { id: number; name: string }[];
-  view: View;
-  setView: (view: View) => void;
   onRefresh: () => void;
 }) {
   const initial = useMemo(
@@ -270,48 +262,66 @@ function Workspace({
         ? [{ orderId: owner.id, detailId, quantity: draft[detailId] || "0" }]
         : [];
     });
-    if (!updates.length || Object.values(fieldErrors).some(Boolean)) return;
+    if (!updates.length) return;
+    if (Object.values(fieldErrors).some(Boolean)) {
+      toast.error("Allocation was not saved", {
+        description: Object.values(fieldErrors).filter(Boolean).join(" "),
+      });
+      return;
+    }
     setSaving(true);
     setError("");
     try {
       await allocationProvider.saveAllocations(updates);
       setSaved({ ...draft });
       setFieldErrors({});
-      onRefresh();
-      toast.success("Allocation plan saved");
+      const details = updates.map((update) => {
+        const order = snapshot.orders.find((item) => item.id === update.orderId);
+        const line = order?.lines.find((item) => item.id === update.detailId);
+        return `${order?.number || `Order ${update.orderId}`} · ${line?.product || "Product"} · ${line?.unit || "UOM"} · Allocated ${update.quantity}`;
+      });
+      toast.success(`Allocation plan saved (${updates.length} line${updates.length === 1 ? "" : "s"})`, {
+        description: details.join(" | "),
+        duration: 7000,
+      });
     } catch (reason) {
-      setError(
-        reason instanceof Error ? reason.message : "Allocation save failed.",
-      );
+      const message = reason instanceof Error ? reason.message : "Allocation save failed.";
+      setError(message);
+      toast.error("Allocation save failed", { description: message, duration: 7000 });
     } finally {
       setSaving(false);
     }
   }
   function orderEligible(order: AllocationOrder) {
     return order.lines.some(
-      (line) =>
-        quantity(draft[line.id] || "0") >= quantity(line.ordered) &&
-        quantity(line.ordered) > 0n,
+      (line) => quantity(draft[line.id] || "0") > 0n,
     );
   }
-  async function approve(ids: number[]) {
-    if (
-      dirty.length ||
-      !ids.length ||
-      ids.some(
-        (id) =>
-          !orderEligible(snapshot.orders.find((order) => order.id === id)!),
-      )
-    )
-      return;
+  async function approve(ids: number[]): Promise<boolean> {
+    if (dirty.length) {
+      toast.error("Save allocation changes first", { description: `${dirty.length} allocation line${dirty.length === 1 ? " is" : "s are"} still unsaved.` });
+      return false;
+    }
+    if (!ids.length) {
+      toast.error("No allocated orders selected");
+      return false;
+    }
+    if (ids.some((id) => !orderEligible(snapshot.orders.find((order) => order.id === id)!))) {
+      toast.error("Selected orders are not eligible for consolidation", { description: "Each selected order must have at least one allocated line." });
+      return false;
+    }
     setSaving(true);
     setError("");
     try {
       await allocationProvider.approveAllocations(ids);
       toast.success("Orders moved to For Consolidation");
       onRefresh();
+      return true;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Approval failed.");
+      const message = reason instanceof Error ? reason.message : "Approval failed.";
+      setError(message);
+      toast.error("Approval failed", { description: message, duration: 7000 });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -360,28 +370,6 @@ function Workspace({
           value={`${dirty.length} lines`}
         />
       </div>
-      <nav
-        className="flex flex-wrap gap-2 border-b pb-3"
-        aria-label="Allocation views"
-      >
-        {(
-          [
-            ["product", "By Product"],
-            ["order", "By Sales Order"],
-            ["review", "Review & Approve"],
-            ["matrix", "Advanced Matrix"],
-          ] as [View, string][]
-        ).map(([key, label]) => (
-          <Button
-            key={key}
-            size="sm"
-            variant={view === key ? "default" : "outline"}
-            onClick={() => setView(key)}
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
       {error && (
         <p
           role="alert"
@@ -390,13 +378,13 @@ function Workspace({
           {error}
         </p>
       )}
-      {view === "matrix" ? (
+      {false ? (
         <Matrix
           snapshot={snapshot}
           warehouses={warehouses}
           onRefresh={onRefresh}
         />
-      ) : view === "product" ? (
+      ) : false ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(250px,34%)_1fr]">
           <aside className="space-y-3 rounded-xl border p-3">
             <div className="relative">
@@ -451,8 +439,8 @@ function Workspace({
             onSave={save}
           />
         </div>
-      ) : view === "order" ? (
-        <OrderAllocationView
+      ) : true ? (
+        <OrderSelectionQueue
           snapshot={snapshot}
           metrics={metrics}
           draft={draft}
@@ -467,6 +455,7 @@ function Workspace({
             setFieldErrors({});
           }}
           onApprove={approve}
+          error={error}
         />
       ) : (
         <ReviewView
@@ -703,7 +692,7 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function OrderAllocationView({
+export function LegacyOrderAllocationView({
   snapshot,
   metrics,
   draft,
@@ -726,7 +715,7 @@ function OrderAllocationView({
   onUpdate: (line: AllocationLine, value: string, pool: ProductMetric) => void;
   onSave: () => void;
   onDiscard: () => void;
-  onApprove: (ids: number[]) => void;
+  onApprove: (ids: number[]) => Promise<boolean>;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [allocationFilter, setAllocationFilter] = useState("all");
@@ -734,8 +723,12 @@ function OrderAllocationView({
   const [supplierFilter, setSupplierFilter] = useState("all");
   const orders = snapshot.orders.filter(
     (order) =>
-      (!search || `${order.number} ${order.customer} ${order.customerCode}`.toLowerCase().includes(search.toLowerCase())) &&
-      (allocationFilter === "all" || order.allocationState === allocationFilter) &&
+      (!search ||
+        `${order.number} ${order.customer} ${order.customerCode}`
+          .toLowerCase()
+          .includes(search.toLowerCase())) &&
+      (allocationFilter === "all" ||
+        order.allocationState === allocationFilter) &&
       (workflowFilter === "all" || order.workflow === workflowFilter) &&
       (supplierFilter === "all" || order.supplier === supplierFilter),
   );
@@ -744,13 +737,78 @@ function OrderAllocationView({
     return (
       <div className="grid gap-4 lg:grid-cols-[minmax(250px,34%)_1fr]">
         <aside className="space-y-3 rounded-xl border p-3">
-          <Input placeholder="Search customer or order..." value={search} onChange={(event) => setSearch(event.target.value)} />
-          <Select value={allocationFilter} onValueChange={setAllocationFilter}><SelectTrigger><SelectValue placeholder="Allocation status" /></SelectTrigger><SelectContent><SelectItem value="all">All allocation statuses</SelectItem><SelectItem value="Unallocated">Unallocated</SelectItem><SelectItem value="Legacy partial">Partially allocated</SelectItem><SelectItem value="Legacy full">Previously allocated</SelectItem><SelectItem value="Blocked">Blocked</SelectItem></SelectContent></Select>
-          <Select value={workflowFilter} onValueChange={setWorkflowFilter}><SelectTrigger><SelectValue placeholder="Order workflow" /></SelectTrigger><SelectContent><SelectItem value="all">All order workflows</SelectItem>{[...new Set(snapshot.orders.map((item) => item.workflow).filter(Boolean))].map((workflow) => <SelectItem key={workflow} value={workflow}>{workflow}</SelectItem>)}</SelectContent></Select>
-          <Select value={supplierFilter} onValueChange={setSupplierFilter}><SelectTrigger><SelectValue placeholder="Supplier" /></SelectTrigger><SelectContent><SelectItem value="all">All suppliers</SelectItem>{[...new Set(snapshot.orders.map((item) => item.supplier).filter(Boolean))].map((supplier) => <SelectItem key={supplier} value={supplier}>{supplier}</SelectItem>)}</SelectContent></Select>
-          <Button variant="outline" className="w-full" onClick={() => { setSearch(""); setAllocationFilter("all"); setWorkflowFilter("all"); setSupplierFilter("all"); }}>Clear filters</Button>
+          <Input
+            placeholder="Search customer or order..."
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+          <Select value={allocationFilter} onValueChange={setAllocationFilter}>
+            <SelectTrigger>
+              <SelectValue placeholder="Allocation status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All allocation statuses</SelectItem>
+              <SelectItem value="Unallocated">Unallocated</SelectItem>
+              <SelectItem value="Legacy partial">
+                Partially allocated
+              </SelectItem>
+              <SelectItem value="Legacy full">Previously allocated</SelectItem>
+              <SelectItem value="Blocked">Blocked</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={workflowFilter} onValueChange={setWorkflowFilter}>
+            <SelectTrigger>
+              <SelectValue placeholder="Order workflow" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All order workflows</SelectItem>
+              {[
+                ...new Set(
+                  snapshot.orders.map((item) => item.workflow).filter(Boolean),
+                ),
+              ].map((workflow) => (
+                <SelectItem key={workflow} value={workflow}>
+                  {workflow}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={supplierFilter} onValueChange={setSupplierFilter}>
+            <SelectTrigger>
+              <SelectValue placeholder="Supplier" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All suppliers</SelectItem>
+              {[
+                ...new Set(
+                  snapshot.orders.map((item) => item.supplier).filter(Boolean),
+                ),
+              ].map((supplier) => (
+                <SelectItem key={supplier} value={supplier}>
+                  {supplier}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            variant="outline"
+            className="w-full"
+            onClick={() => {
+              setSearch("");
+              setAllocationFilter("all");
+              setWorkflowFilter("all");
+              setSupplierFilter("all");
+            }}
+          >
+            Clear filters
+          </Button>
         </aside>
-        <section className="rounded-xl border p-10 text-center"><p className="font-medium">No orders match the selected filters.</p><p className="mt-1 text-sm text-muted-foreground">Clear one or more filters to show available sales orders.</p></section>
+        <section className="rounded-xl border p-10 text-center">
+          <p className="font-medium">No orders match the selected filters.</p>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Clear one or more filters to show available sales orders.
+          </p>
+        </section>
       </div>
     );
   const dirty = order.lines.some(
@@ -771,34 +829,87 @@ function OrderAllocationView({
         />
         <div className="grid gap-2 sm:grid-cols-2">
           <Select value={allocationFilter} onValueChange={setAllocationFilter}>
-            <SelectTrigger aria-label="Filter allocation status"><SelectValue placeholder="Allocation status" /></SelectTrigger>
+            <SelectTrigger aria-label="Filter allocation status">
+              <SelectValue placeholder="Allocation status" />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All allocation statuses</SelectItem>
               <SelectItem value="Unallocated">Unallocated</SelectItem>
-              <SelectItem value="Legacy partial">Partially allocated</SelectItem>
+              <SelectItem value="Legacy partial">
+                Partially allocated
+              </SelectItem>
               <SelectItem value="Legacy full">Previously allocated</SelectItem>
               <SelectItem value="Blocked">Blocked</SelectItem>
             </SelectContent>
           </Select>
           <Select value={workflowFilter} onValueChange={setWorkflowFilter}>
-            <SelectTrigger aria-label="Filter order workflow"><SelectValue placeholder="Order workflow" /></SelectTrigger>
+            <SelectTrigger aria-label="Filter order workflow">
+              <SelectValue placeholder="Order workflow" />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All order workflows</SelectItem>
-              {[...new Set(snapshot.orders.map(order => order.workflow).filter(Boolean))].map(workflow => <SelectItem key={workflow} value={workflow}>{workflow}</SelectItem>)}
+              {[
+                ...new Set(
+                  snapshot.orders
+                    .map((order) => order.workflow)
+                    .filter(Boolean),
+                ),
+              ].map((workflow) => (
+                <SelectItem key={workflow} value={workflow}>
+                  {workflow}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Select value={supplierFilter} onValueChange={setSupplierFilter}>
-            <SelectTrigger aria-label="Filter supplier"><SelectValue placeholder="Supplier" /></SelectTrigger>
+            <SelectTrigger aria-label="Filter supplier">
+              <SelectValue placeholder="Supplier" />
+            </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All suppliers</SelectItem>
-              {[...new Set(snapshot.orders.map(order => order.supplier).filter(Boolean))].map(supplier => <SelectItem key={supplier} value={supplier}>{supplier}</SelectItem>)}
+              {[
+                ...new Set(
+                  snapshot.orders
+                    .map((order) => order.supplier)
+                    .filter(Boolean),
+                ),
+              ].map((supplier) => (
+                <SelectItem key={supplier} value={supplier}>
+                  {supplier}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
         <div className="rounded-md border bg-muted/30 p-2 text-[11px]">
-          <p className="mb-1 font-semibold text-muted-foreground">Status legend</p>
+          <p className="mb-1 font-semibold text-muted-foreground">
+            Status legend
+          </p>
           <div className="flex flex-wrap gap-1.5">
-            {(["Unallocated", "Partially allocated", "Previously allocated", "Blocked"] as const).map((label) => <Badge key={label} variant="outline" className={orderStateTone(label === "Previously allocated" ? "Legacy full" : label === "Partially allocated" ? "Legacy partial" : label === "Blocked" ? "Blocked" : "Unallocated")}>{label}</Badge>)}
+            {(
+              [
+                "Unallocated",
+                "Partially allocated",
+                "Previously allocated",
+                "Blocked",
+              ] as const
+            ).map((label) => (
+              <Badge
+                key={label}
+                variant="outline"
+                className={orderStateTone(
+                  label === "Previously allocated"
+                    ? "Legacy full"
+                    : label === "Partially allocated"
+                      ? "Legacy partial"
+                      : label === "Blocked"
+                        ? "Blocked"
+                        : "Unallocated",
+                )}
+              >
+                {label}
+              </Badge>
+            ))}
           </div>
         </div>
         <div className="max-h-[62vh] space-y-2 overflow-y-auto">
@@ -811,7 +922,10 @@ function OrderAllocationView({
             >
               <p className="font-semibold">{item.number}</p>
               <p className="text-sm">{item.customer}</p>
-              <Badge variant="outline" className={`mt-2 ${orderStateTone(item.allocationState)}`}>
+              <Badge
+                variant="outline"
+                className={`mt-2 ${orderStateTone(item.allocationState)}`}
+              >
                 {orderStateLabel(item.allocationState)}
               </Badge>
             </button>
@@ -879,7 +993,7 @@ function OrderAllocationView({
                     {isDirty && <Badge variant="outline">Unsaved</Badge>}
                   </div>
                   {locked && (
-                    <p className="text-xs text-amber-700 sm:col-span-4">
+                      <p className="text-xs text-amber-700 sm:col-span-6">
                       {!pool || pool.stock === null
                         ? "Inventory is unverified for this product/UOM."
                         : "This line requires reconciliation before editing."}
@@ -912,6 +1026,393 @@ function OrderAllocationView({
           </Button>
         </div>
       </section>
+    </div>
+  );
+}
+
+function OrderSelectionQueue({
+  snapshot,
+  metrics,
+  draft,
+  saved,
+  search,
+  setSearch,
+  saving,
+  onUpdate,
+  onSave,
+  onDiscard,
+  onApprove,
+  error,
+}: {
+  snapshot: AllocationSnapshot;
+  metrics: ProductMetric[];
+  draft: Draft;
+  saved: Draft;
+  search: string;
+  setSearch: (value: string) => void;
+  saving: boolean;
+  onUpdate: (line: AllocationLine, value: string, pool: ProductMetric) => void;
+  onSave: () => void;
+  onDiscard: () => void;
+  onApprove: (ids: number[]) => Promise<boolean>;
+  error: string;
+}) {
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [allocationFilter, setAllocationFilter] = useState("all");
+  const [workflowFilter, setWorkflowFilter] = useState("all");
+  const [supplierFilter, setSupplierFilter] = useState("all");
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [approvalIds, setApprovalIds] = useState<number[] | null>(null);
+  const orders = snapshot.orders.filter(
+    (order) =>
+      (!search ||
+        `${order.number} ${order.customer} ${order.customerCode}`
+          .toLowerCase()
+          .includes(search.toLowerCase())) &&
+      (allocationFilter === "all" ||
+        order.allocationState === allocationFilter) &&
+      (workflowFilter === "all" || order.workflow === workflowFilter) &&
+      (supplierFilter === "all" || order.supplier === supplierFilter),
+  );
+  const selectedOrders = snapshot.orders.filter((order) =>
+    selectedIds.includes(order.id),
+  );
+  const dirtyIds = selectedOrders.flatMap((order) =>
+    order.lines
+      .filter((line) => (draft[line.id] || "0") !== (saved[line.id] || "0"))
+      .map((line) => line.id),
+  );
+  const eligibleIds = selectedOrders
+    .filter((order) =>
+      order.lines.some(
+        (line) => quantity(draft[line.id] || "0") > 0n,
+      ),
+    )
+    .map((order) => order.id);
+  const toggle = (id: number) =>
+    setSelectedIds((current) =>
+      current.includes(id)
+        ? current.filter((value) => value !== id)
+        : [...current, id],
+    );
+  const clearFilters = () => {
+    setSearch("");
+    setAllocationFilter("all");
+    setWorkflowFilter("all");
+    setSupplierFilter("all");
+  };
+  return (
+    <div className="space-y-4">
+      <div className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/95 p-3 shadow-sm backdrop-blur">
+        <div>
+          <p className="font-semibold">Sales order queue</p>
+          <p className="text-sm text-muted-foreground">
+            Select orders to allocate together. {selectedIds.length} selected.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Button
+            className="bg-green-600 text-white hover:bg-green-700 disabled:bg-green-200 disabled:text-green-700"
+            disabled={!selectedIds.length}
+            onClick={() => setDialogOpen(true)}
+          >
+            Allocate selected ({selectedIds.length})
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-2 md:grid-cols-[1.5fr_1fr_1fr_1fr]">
+        <Input
+          placeholder="Search customer or order..."
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        <Select value={allocationFilter} onValueChange={setAllocationFilter}>
+          <SelectTrigger>
+            <SelectValue placeholder="Allocation status" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All allocation statuses</SelectItem>
+            <SelectItem value="Unallocated">Unallocated</SelectItem>
+            <SelectItem value="Legacy partial">Partially allocated</SelectItem>
+            <SelectItem value="Legacy full">Previously allocated</SelectItem>
+            <SelectItem value="Blocked">Blocked</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select value={workflowFilter} onValueChange={setWorkflowFilter}>
+          <SelectTrigger>
+            <SelectValue placeholder="Order workflow" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All order workflows</SelectItem>
+            {[
+              ...new Set(
+                snapshot.orders.map((order) => order.workflow).filter(Boolean),
+              ),
+            ].map((workflow) => (
+              <SelectItem key={workflow} value={workflow}>
+                {workflow}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={supplierFilter} onValueChange={setSupplierFilter}>
+          <SelectTrigger>
+            <SelectValue placeholder="Supplier" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All suppliers</SelectItem>
+            {[
+              ...new Set(
+                snapshot.orders.map((order) => order.supplier).filter(Boolean),
+              ),
+            ].map((supplier) => (
+              <SelectItem key={supplier} value={supplier}>
+                {supplier}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="rounded-md border bg-muted/30 p-2 text-[11px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-muted-foreground">
+            Status legend
+          </span>
+          {(
+            [
+              "Unallocated",
+              "Partially allocated",
+              "Previously allocated",
+              "Blocked",
+            ] as const
+          ).map((label) => (
+            <Badge
+              key={label}
+              variant="outline"
+              className={orderStateTone(
+                label === "Previously allocated"
+                  ? "Legacy full"
+                  : label === "Partially allocated"
+                    ? "Legacy partial"
+                    : label === "Blocked"
+                      ? "Blocked"
+                      : "Unallocated",
+              )}
+            >
+              {label}
+            </Badge>
+          ))}
+        </div>
+      </div>
+      {!orders.length ? (
+        <div className="rounded-xl border p-10 text-center">
+          <p className="font-medium">No orders match the selected filters.</p>
+          <Button variant="link" onClick={clearFilters}>
+            Clear filters
+          </Button>
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/50 text-left">
+              <tr>
+                <th className="w-12 p-3">
+                  <input
+                    type="checkbox"
+                    aria-label="Select visible orders"
+                    checked={
+                      orders.length > 0 &&
+                      orders.every((order) => selectedIds.includes(order.id))
+                    }
+                    onChange={(event) =>
+                      setSelectedIds(
+                        event.target.checked
+                          ? [
+                              ...new Set([
+                                ...selectedIds,
+                                ...orders.map((order) => order.id),
+                              ]),
+                            ]
+                          : selectedIds.filter(
+                              (id) => !orders.some((order) => order.id === id),
+                            ),
+                      )
+                    }
+                  />
+                </th>
+                <th className="p-3">Order Number</th>
+                <th className="p-3">Customer</th>
+                <th className="p-3">Supplier</th>
+                <th className="p-3">Workflow</th>
+                <th className="p-3">Allocation Status</th>
+                <th className="p-3">Lines</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orders.map((order) => (
+                <tr
+                  key={order.id}
+                  className={`border-t ${selectedIds.includes(order.id) ? "bg-primary/5" : "hover:bg-muted/30"}`}
+                >
+                  <td className="p-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Select ${order.number}`}
+                      checked={selectedIds.includes(order.id)}
+                      onChange={() => toggle(order.id)}
+                    />
+                  </td>
+                  <td className="p-3 font-semibold">{order.number}</td>
+                  <td className="p-3">{order.customer}</td>
+                  <td className="p-3">{order.supplier || "—"}</td>
+                  <td className="p-3">{order.workflow}</td>
+                  <td className="p-3">
+                    <Badge
+                      variant="outline"
+                      className={orderStateTone(order.allocationState)}
+                    >
+                      {orderStateLabel(order.allocationState)}
+                    </Badge>
+                  </td>
+                  <td className="p-3">{order.lines.length}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {dialogOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-xl bg-background shadow-xl">
+            <div className="flex items-start justify-between border-b p-5">
+              <div>
+                <h2 className="text-lg font-semibold">
+                  Allocate selected orders
+                </h2>
+                <p className="text-sm text-muted-foreground">
+                  Assign quantities across {selectedOrders.length} selected
+                  sales orders, then save before consolidation.
+                </p>
+                {error && <p role="alert" className="mt-2 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">{error}</p>}
+                <p className="mt-2 text-xs text-amber-700">
+                  Allocation inputs are enabled only when inventory is verified for the product, supplier, warehouse, and UOM. Disabled inputs require inventory reconciliation first.
+                </p>
+              </div>
+              <Button variant="ghost" onClick={() => setDialogOpen(false)}>
+                Close
+              </Button>
+            </div>
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
+              {selectedOrders.map((order) => (
+                <div key={order.id} className="rounded-lg border">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 p-3">
+                    <div>
+                      <p className="font-semibold">{order.number}</p>
+                      <p className="text-sm text-muted-foreground">
+                        {order.customer} ·{" "}
+                        {order.supplier || "Supplier unavailable"}
+                      </p>
+                    </div>
+                    <Badge variant="outline">{order.lines.length} lines</Badge>
+                  </div>
+                  <div className="grid grid-cols-[2fr_.55fr_.7fr_.8fr_.7fr_1fr] gap-2 border-b bg-muted/20 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    <span>Product</span><span>UOM</span><span>Ordered</span><span>Available</span><span>Saved</span><span>Allocate</span>
+                  </div>
+                  <div className="divide-y">
+                    {order.lines.map((line) => {
+                      const pool = metrics.find(
+                        (item) =>
+                          item.product.key ===
+                          `${order.warehouseId}:${line.productId}:${order.supplierId ?? "unknown"}:${canonicalUnit(line.unit)}`,
+                      );
+                      const value = draft[line.id] || "0";
+                      const locked =
+                        !pool || pool.stock === null || line.quantityIssue;
+                      return (
+                        <div
+                          key={line.id}
+                          className="grid gap-2 p-3 sm:grid-cols-[2fr_.55fr_.7fr_.8fr_.7fr_1fr]"
+                        >
+                          <div>
+                            <p className="font-medium">{line.product}</p>
+                            <p className="text-xs text-muted-foreground">
+                              SKU {line.sku} · {line.unit}
+                            </p>
+                          </div>
+                          <span className="text-sm font-medium">
+                            {line.unit}
+                          </span>
+                          <span className="text-sm">
+                            {line.ordered} ordered
+                          </span>
+                          <span className="text-sm text-muted-foreground">
+                            {pool?.stock === null || !pool ? "Unverified" : quantityText(pool.stock)} {line.unit}
+                          </span>
+                          <span className="text-sm text-muted-foreground">
+                            Saved {saved[line.id] || "0"}
+                          </span>
+                          <Input
+                            aria-label={`Allocation for ${order.number} ${line.product}`}
+                            type="number"
+                            min={line.served}
+                            max={line.ordered}
+                            step="any"
+                            value={value}
+                            disabled={saving || locked}
+                            onChange={(event) =>
+                              pool && onUpdate(line, event.target.value, pool)
+                            }
+                          />
+                          {locked && (
+                            <p className="text-xs text-amber-700 sm:col-span-6">
+                              {!pool || pool.stock === null
+                                ? "Inventory is unverified for this product/UOM."
+                                : "This line requires reconciliation before editing."}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t bg-background/95 p-4">
+              <Button
+                variant="outline"
+                disabled={!dirtyIds.length || saving}
+                onClick={onDiscard}
+              >
+                Discard changes
+              </Button>
+              <Button disabled={!dirtyIds.length || saving} onClick={onSave}>
+                {saving ? "Saving..." : "Save allocation plan"}
+              </Button>
+              <Button
+                className="bg-green-600 text-white hover:bg-green-700"
+                disabled={!eligibleIds.length || dirtyIds.length > 0 || saving}
+                onClick={() => setApprovalIds(eligibleIds)}
+              >
+                <CheckCheck className="mr-2 h-4 w-4" />
+                Approve selected ({eligibleIds.length})
+              </Button>
+      </div>
+      {approvalIds && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-lg rounded-xl bg-background shadow-xl">
+            <div className="border-b p-5"><h2 className="text-lg font-semibold">Confirm consolidation</h2><p className="mt-1 text-sm text-muted-foreground">The following allocated orders will move to For Consolidation.</p></div>
+            <div className="max-h-96 divide-y overflow-y-auto p-3">{selectedOrders.filter(order => approvalIds.includes(order.id)).map(order => { const allocatedLines = order.lines.filter(line => quantity(draft[line.id] || "0") > 0n); return <div key={order.id} className="p-3"><div className="flex items-center justify-between gap-3"><div><p className="font-semibold">{order.number}</p><p className="text-sm text-muted-foreground">{order.customer}</p></div><Badge variant="outline">{allocatedLines.length} allocated lines</Badge></div><div className="mt-3 space-y-1 rounded-md bg-muted/40 p-2">{allocatedLines.map(line => <div key={line.id} className="flex flex-wrap items-center justify-between gap-2 text-sm"><span className="font-medium">{line.product}</span><span className="text-muted-foreground">{line.sku} · {line.unit} · Allocated {draft[line.id] || "0"} of {line.ordered}</span></div>)}</div></div>; })}</div>
+             <div className="flex justify-end gap-2 border-t p-4"><Button variant="outline" disabled={saving} onClick={() => setApprovalIds(null)}>Cancel</Button><Button className="bg-green-600 text-white hover:bg-green-700" disabled={saving} onClick={async () => { const success = await onApprove(approvalIds); if (success) { setApprovalIds(null); setDialogOpen(false); } }}>Confirm consolidation</Button></div>
+          </div>
+        </div>
+      )}
+    </div>
+        </div>
+      )}
     </div>
   );
 }
