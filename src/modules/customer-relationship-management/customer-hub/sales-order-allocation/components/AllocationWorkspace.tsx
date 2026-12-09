@@ -32,7 +32,6 @@ import type {
 } from "../types";
 import { Matrix } from "./AllocationMatrix";
 
-type View = "product" | "order" | "review" | "matrix";
 type ProductRow = {
   key: string;
   warehouseId: number;
@@ -78,7 +77,6 @@ const orderStateTone = (state: AllocationOrder["allocationState"]) =>
 
 export default function AllocationWorkspace() {
   const workspace = useAllocationWorkspace();
-  const [view, setView] = useState<View>("order");
   if (workspace.loading && !workspace.snapshot)
     return (
       <p role="status" className="text-sm text-muted-foreground">
@@ -96,8 +94,6 @@ export default function AllocationWorkspace() {
     <Workspace
       snapshot={workspace.snapshot}
       warehouses={workspace.context?.warehouses || []}
-      view={view}
-      setView={setView}
       onRefresh={workspace.refresh}
     />
   );
@@ -106,14 +102,10 @@ export default function AllocationWorkspace() {
 function Workspace({
   snapshot,
   warehouses,
-  view,
-  setView,
   onRefresh,
 }: {
   snapshot: AllocationSnapshot;
   warehouses: { id: number; name: string }[];
-  view: View;
-  setView: (view: View) => void;
   onRefresh: () => void;
 }) {
   const initial = useMemo(
@@ -378,28 +370,6 @@ function Workspace({
           value={`${dirty.length} lines`}
         />
       </div>
-      <nav
-        className="flex flex-wrap gap-2 border-b pb-3"
-        aria-label="Allocation views"
-      >
-        {(
-          [
-            ["product", "By Product"],
-            ["order", "By Sales Order"],
-            ["review", "Review & Approve"],
-            ["matrix", "Advanced Matrix"],
-          ] as [View, string][]
-        ).map(([key, label]) => (
-          <Button
-            key={key}
-            size="sm"
-            variant={view === key ? "default" : "outline"}
-            onClick={() => setView(key)}
-          >
-            {label}
-          </Button>
-        ))}
-      </nav>
       {error && (
         <p
           role="alert"
@@ -408,13 +378,13 @@ function Workspace({
           {error}
         </p>
       )}
-      {view === "matrix" ? (
+      {false ? (
         <Matrix
           snapshot={snapshot}
           warehouses={warehouses}
           onRefresh={onRefresh}
         />
-      ) : view === "product" ? (
+      ) : false ? (
         <div className="grid gap-4 lg:grid-cols-[minmax(250px,34%)_1fr]">
           <aside className="space-y-3 rounded-xl border p-3">
             <div className="relative">
@@ -469,7 +439,7 @@ function Workspace({
             onSave={save}
           />
         </div>
-      ) : view === "order" ? (
+      ) : true ? (
         <OrderSelectionQueue
           snapshot={snapshot}
           metrics={metrics}
@@ -1133,7 +1103,7 @@ function OrderSelectionQueue({
   };
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3">
+      <div className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/95 p-3 shadow-sm backdrop-blur">
         <div>
           <p className="font-semibold">Sales order queue</p>
           <p className="text-sm text-muted-foreground">
