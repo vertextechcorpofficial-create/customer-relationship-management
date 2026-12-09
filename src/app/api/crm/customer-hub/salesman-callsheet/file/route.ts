@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { directusFileUrl, isDirectusFileId } from "@/lib/directus-file";
 
 // ── Directus (All files and images now live here) ─────────
 const DIRECTUS_URL = process.env.NEXT_PUBLIC_API_BASE_URL;
@@ -31,8 +32,8 @@ export async function GET(req: NextRequest) {
     const id = searchParams.get("id");
     const filename = searchParams.get("filename") || id || "file";
 
-    if (!id) {
-        return NextResponse.json({ error: "File ID is required" }, { status: 400 });
+    if (!isDirectusFileId(id)) {
+        return NextResponse.json({ error: "A valid file id is required" }, { status: 400 });
     }
 
     const ext = (filename.split(".").pop() ?? "").toLowerCase();
@@ -271,7 +272,7 @@ export async function GET(req: NextRequest) {
 
         // --- Standard Raw Binary Fallback Below ---
         // Directus /assets/ stores everything now
-        const directusUrl = `${DIRECTUS_URL}/assets/${id}`;
+        const directusUrl = directusFileUrl(id);
         
         const directusRes = await fetch(directusUrl, {
             cache: "no-store",

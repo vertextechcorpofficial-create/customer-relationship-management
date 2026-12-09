@@ -43,3 +43,25 @@ jobs:
           DIRECTUS_STATIC_TOKEN: placeholder
           DIRECTUS_TOKEN: placeholder
           NEXT_PUBLIC_DIRECTUS_STATIC_TOKEN: placeholder
+
+  # Node's built-in test runner reads the TypeScript tests directly, which needs Node 22 (the build job stays on 20).
+  test:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install deps
+        run: npm ci
+
+      - name: Unit tests
+        run: npm test
