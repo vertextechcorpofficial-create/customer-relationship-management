@@ -1431,14 +1431,14 @@ function DraggableTableScroll({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="relative min-w-0">
+    <div className="relative w-fit max-w-full min-w-0">
       <div className="flex items-center justify-end gap-1 px-2 pb-1 text-[11px] text-muted-foreground" aria-hidden="true">
         <MoveHorizontal className="h-3.5 w-3.5" />
         <span>Drag horizontally</span>
       </div>
       <div
         ref={scrollRef}
-        className={`w-full max-w-full overflow-x-auto overflow-y-clip overscroll-x-contain pb-3 touch-pan-y ${dragging ? "cursor-grabbing select-none" : "cursor-grab"}`}
+        className={`w-fit max-w-full overflow-x-auto overflow-y-clip overscroll-x-contain pb-3 touch-pan-y ${dragging ? "cursor-grabbing select-none" : "cursor-grab"}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={stopDragging}
@@ -1603,7 +1603,7 @@ function SelectedOrdersAllocationMatrix({
             else groupRefs.current.delete(group.key);
           }}
           key={group.key}
-          className="min-w-0 scroll-mt-2 space-y-2 rounded-xl border"
+          className="w-fit max-w-full min-w-0 scroll-mt-2 space-y-2 rounded-xl border"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
             <div>
