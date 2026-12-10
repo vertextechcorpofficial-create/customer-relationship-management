@@ -1320,7 +1320,7 @@ function OrderSelectionQueue({
           role="dialog"
           aria-modal="true"
         >
-          <div className="flex max-h-[90vh] w-full max-w-5xl flex-col rounded-xl bg-background shadow-xl">
+          <div className="flex h-[94vh] max-h-[94vh] w-full max-w-[98vw] flex-col rounded-xl bg-background shadow-xl">
             <div className="flex items-start justify-between border-b p-5">
               <div>
                 <h2 className="text-lg font-semibold">
@@ -1502,7 +1502,7 @@ function SelectedOrdersAllocationMatrix({
         </aside>
         <div className="min-w-0 space-y-6">
           {groups.map((group, groupIndex) => (
-        <section id={`allocation-supplier-group-${groupIndex}`} key={group.key} className="w-fit max-w-full space-y-2 rounded-xl border">
+        <section id={`allocation-supplier-group-${groupIndex}`} key={group.key} className="min-w-0 space-y-2 rounded-xl border">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
             <div>
               <h3 className="font-semibold">{group.supplier}</h3>
@@ -1510,8 +1510,8 @@ function SelectedOrdersAllocationMatrix({
             </div>
             <Badge variant="outline">Supplier group</Badge>
           </div>
-          <div className="max-w-full overflow-x-auto">
-            <table className="min-w-max border-separate border-spacing-0 text-xs">
+          <div className="w-full max-w-full overflow-x-auto overscroll-x-contain pb-3">
+            <table className="w-max min-w-0 border-separate border-spacing-0 text-xs">
               <thead className="sticky top-0 z-10 bg-muted">
                 <tr className="bg-muted">
                   <th className="sticky left-0 z-20 min-w-[220px] border-b border-r bg-muted p-3 text-left">Product / SKU</th>
