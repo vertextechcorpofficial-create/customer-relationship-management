@@ -1,9 +1,10 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import {
   AlertTriangle,
   CheckCheck,
+  MoveHorizontal,
   PackageCheck,
   RefreshCw,
   Search,
@@ -1401,6 +1402,56 @@ type SupplierAllocationGroup = {
   rows: SelectedAllocationRow[];
 };
 
+function DraggableTableScroll({ children }: { children: ReactNode }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ pointerId: number; startX: number; startScrollLeft: number } | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.button !== 0 || (event.target as Element).closest("input,button,a,select,textarea")) return;
+    const element = scrollRef.current;
+    if (!element) return;
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startScrollLeft: element.scrollLeft };
+    element.setPointerCapture(event.pointerId);
+    setDragging(true);
+    event.preventDefault();
+  }
+  function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    const element = scrollRef.current;
+    if (!drag || !element || drag.pointerId !== event.pointerId) return;
+    element.scrollLeft = drag.startScrollLeft - (event.clientX - drag.startX);
+  }
+  function stopDragging(event: ReactPointerEvent<HTMLDivElement>) {
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    const element = scrollRef.current;
+    if (element?.hasPointerCapture(event.pointerId)) element.releasePointerCapture(event.pointerId);
+    dragRef.current = null;
+    setDragging(false);
+  }
+
+  return (
+    <div className="relative min-w-0">
+      <div className="flex items-center justify-end gap-1 px-2 pb-1 text-[11px] text-muted-foreground" aria-hidden="true">
+        <MoveHorizontal className="h-3.5 w-3.5" />
+        <span>Drag horizontally</span>
+      </div>
+      <div
+        ref={scrollRef}
+        className={`w-full max-w-full overflow-x-auto overflow-y-clip overscroll-x-contain pb-3 touch-pan-y ${dragging ? "cursor-grabbing select-none" : "cursor-grab"}`}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={stopDragging}
+        onPointerCancel={stopDragging}
+        onDragStart={(event) => event.preventDefault()}
+        aria-label="Scrollable allocation table; drag horizontally to view sales orders"
+      >
+        {children}
+      </div>
+    </div>
+  );
+}
+
 function SelectedOrdersAllocationMatrix({
   orders,
   metrics,
@@ -1465,6 +1516,39 @@ function SelectedOrdersAllocationMatrix({
         rows: [...group.rows].sort((a, b) => a.product.product.localeCompare(b.product.product) || a.product.unit.localeCompare(b.product.unit)),
       }));
   }, [orders]);
+  const [activeGroupKey, setActiveGroupKey] = useState(groups[0]?.key || "");
+  const groupRefs = useRef(new Map<string, HTMLElement>());
+
+  useEffect(() => {
+    setActiveGroupKey((current) => groups.some((group) => group.key === current) ? current : groups[0]?.key || "");
+    const updateActiveGroup = () => {
+      const viewportTop = window.innerHeight * 0.2;
+      const viewportBottom = window.innerHeight * 0.72;
+      let best: { key: string; distance: number } | null = null;
+      for (const group of groups) {
+        const element = groupRefs.current.get(group.key);
+        if (!element) continue;
+        const rect = element.getBoundingClientRect();
+        if (rect.bottom <= viewportTop || rect.top >= viewportBottom) continue;
+        const distance = Math.abs(rect.top - viewportTop);
+        if (!best || distance < best.distance) best = { key: group.key, distance };
+      }
+      if (best) setActiveGroupKey(best.key);
+    };
+    const observer = new IntersectionObserver(updateActiveGroup, { threshold: [0, 0.1, 0.5, 1] });
+    for (const group of groups) {
+      const element = groupRefs.current.get(group.key);
+      if (element) observer.observe(element);
+    }
+    window.addEventListener("scroll", updateActiveGroup, true);
+    window.addEventListener("resize", updateActiveGroup);
+    updateActiveGroup();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", updateActiveGroup, true);
+      window.removeEventListener("resize", updateActiveGroup);
+    };
+  }, [groups]);
 
   if (!groups.length) {
     return <p className="rounded-lg border p-8 text-center text-sm text-muted-foreground">Select at least one sales order to allocate.</p>;
@@ -1481,16 +1565,26 @@ function SelectedOrdersAllocationMatrix({
             <h3 className="text-sm font-semibold">Selected orders</h3>
             <Badge variant="secondary">{orders.length}</Badge>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">Use the links to jump between supplier tables.</p>
-          <nav className="mt-3 space-y-3" aria-label="Selected sales orders">
+            <p className="mt-1 text-xs text-muted-foreground">Use the links to jump between supplier tables.</p>
+            <nav className="mt-3 space-y-3" aria-label="Selected sales orders">
             {groups.map((group, groupIndex) => (
               <div key={group.key}>
-                <a className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground" href={`#allocation-supplier-group-${groupIndex}`}>
+                <a
+                  className={`block rounded px-1 text-[11px] font-semibold uppercase tracking-wide hover:text-foreground ${activeGroupKey === group.key ? "bg-primary/10 text-primary" : "text-muted-foreground"}`}
+                  href={`#allocation-supplier-group-${groupIndex}`}
+                  onClick={() => setActiveGroupKey(group.key)}
+                  aria-current={activeGroupKey === group.key ? "location" : undefined}
+                >
                   {group.supplier}
                 </a>
                 <div className="mt-1 space-y-1">
                   {group.orders.map((order, index) => (
-                    <a key={order.id} className="block rounded-md px-2 py-1.5 text-xs hover:bg-background" href={`#allocation-order-${order.id}`}>
+                    <a
+                      key={order.id}
+                      className={`block rounded-md px-2 py-1.5 text-xs hover:bg-background ${activeGroupKey === group.key ? "bg-primary/10 text-primary" : ""}`}
+                      href={`#allocation-order-${order.id}`}
+                      onClick={() => setActiveGroupKey(group.key)}
+                    >
                       <span className="font-semibold">SO #{index + 1}</span>
                       <span className="mt-0.5 block truncate text-muted-foreground" title={order.number}>{order.number}</span>
                     </a>
@@ -1502,7 +1596,15 @@ function SelectedOrdersAllocationMatrix({
         </aside>
         <div className="min-w-0 space-y-6">
           {groups.map((group, groupIndex) => (
-        <section id={`allocation-supplier-group-${groupIndex}`} key={group.key} className="min-w-0 space-y-2 rounded-xl border">
+        <section
+          id={`allocation-supplier-group-${groupIndex}`}
+          ref={(element) => {
+            if (element) groupRefs.current.set(group.key, element);
+            else groupRefs.current.delete(group.key);
+          }}
+          key={group.key}
+          className="min-w-0 scroll-mt-2 space-y-2 rounded-xl border"
+        >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
             <div>
               <h3 className="font-semibold">{group.supplier}</h3>
@@ -1510,9 +1612,9 @@ function SelectedOrdersAllocationMatrix({
             </div>
             <Badge variant="outline">Supplier group</Badge>
           </div>
-          <div className="w-full max-w-full overflow-x-auto overscroll-x-contain pb-3">
+          <DraggableTableScroll>
             <table className="w-max min-w-0 border-separate border-spacing-0 text-xs">
-              <thead className="sticky top-0 z-10 bg-muted">
+              <thead className="sticky top-0 z-30 bg-muted">
                 <tr className="bg-muted">
                   <th className="sticky left-0 z-20 min-w-[220px] border-b border-r bg-muted p-3 text-left">Product / SKU</th>
                   <th className="sticky left-[220px] z-20 min-w-[72px] border-b border-r bg-muted p-3 text-left">UOM</th>
@@ -1598,7 +1700,7 @@ function SelectedOrdersAllocationMatrix({
                 })}
               </tbody>
             </table>
-          </div>
+          </DraggableTableScroll>
         </section>
           ))}
         </div>
