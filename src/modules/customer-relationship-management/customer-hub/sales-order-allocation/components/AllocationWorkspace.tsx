@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCheck,
@@ -252,8 +252,8 @@ function Workspace({
     setFieldErrors((current) => ({ ...current, [line.id]: message }));
     setError(message);
   }
-  async function save() {
-    const updates = dirty.flatMap((id) => {
+  function dirtyUpdates() {
+    return dirty.flatMap((id) => {
       const detailId = Number(id);
       const owner = snapshot.orders.find((order) =>
         order.lines.some((line) => line.id === detailId),
@@ -262,12 +262,43 @@ function Workspace({
         ? [{ orderId: owner.id, detailId, quantity: draft[detailId] || "0" }]
         : [];
     });
-    if (!updates.length) return;
-    if (Object.values(fieldErrors).some(Boolean)) {
+  }
+  function validateDraftValue(detailId: number, value: string) {
+    if (!/^\d+(?:\.\d{1,6})?$/.test(value))
+      return "Enter a non-negative quantity with up to 6 decimal places.";
+    const owner = snapshot.orders.find((order) =>
+      order.lines.some((line) => line.id === detailId),
+    );
+    const line = owner?.lines.find((item) => item.id === detailId);
+    if (!line) return "Allocation line is unavailable; refresh before saving.";
+    try {
+      if (quantity(value) < quantity(line.served))
+        return `Cannot be below served quantity (${line.served}).`;
+      const pool = metrics.find((item) => item.lines.some(({ line: itemLine }) => itemLine.id === detailId));
+      if (!pool || pool.stock === null)
+        return "Inventory is unverified; refresh stock before allocating.";
+      const planned = pool.lines.reduce(
+        (sum, item) => sum + quantity(draft[item.line.id] || "0"),
+        0n,
+      );
+      if (planned > pool.stock)
+        return `Shared stock limit is ${quantityText(pool.stock)} ${pool.product.unit}.`;
+    } catch {
+      return "Enter a valid quantity.";
+    }
+    return "";
+  }
+  async function persistDraft(): Promise<boolean> {
+    const updates = dirtyUpdates();
+    const dirtyErrors = updates
+      .map((update) => validateDraftValue(update.detailId, update.quantity))
+      .filter(Boolean);
+    if (!updates.length) return true;
+    if (dirtyErrors.length) {
       toast.error("Allocation was not saved", {
-        description: Object.values(fieldErrors).filter(Boolean).join(" "),
+        description: dirtyErrors.join(" "),
       });
-      return;
+      return false;
     }
     setSaving(true);
     setError("");
@@ -284,13 +315,18 @@ function Workspace({
         description: details.join(" | "),
         duration: 7000,
       });
+      return true;
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : "Allocation save failed.";
       setError(message);
       toast.error("Allocation save failed", { description: message, duration: 7000 });
+      return false;
     } finally {
       setSaving(false);
     }
+  }
+  async function save() {
+    await persistDraft();
   }
   function orderEligible(order: AllocationOrder) {
     return order.lines.some(
@@ -298,10 +334,6 @@ function Workspace({
     );
   }
   async function approve(ids: number[]): Promise<boolean> {
-    if (dirty.length) {
-      toast.error("Save allocation changes first", { description: `${dirty.length} allocation line${dirty.length === 1 ? " is" : "s are"} still unsaved.` });
-      return false;
-    }
     if (!ids.length) {
       toast.error("No allocated orders selected");
       return false;
@@ -310,6 +342,7 @@ function Workspace({
       toast.error("Selected orders are not eligible for consolidation", { description: "Each selected order must have at least one allocated line." });
       return false;
     }
+    if (!(await persistDraft())) return false;
     setSaving(true);
     setError("");
     try {
@@ -1301,85 +1334,23 @@ function OrderSelectionQueue({
                 <p className="mt-2 text-xs text-amber-700">
                   Allocation inputs are enabled only when inventory is verified for the product, supplier, warehouse, and UOM. Disabled inputs require inventory reconciliation first.
                 </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Approving selected orders automatically saves valid unsaved quantities first.
+                </p>
               </div>
               <Button variant="ghost" onClick={() => setDialogOpen(false)}>
                 Close
               </Button>
             </div>
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-5">
-              {selectedOrders.map((order) => (
-                <div key={order.id} className="rounded-lg border">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 p-3">
-                    <div>
-                      <p className="font-semibold">{order.number}</p>
-                      <p className="text-sm text-muted-foreground">
-                        {order.customer} ·{" "}
-                        {order.supplier || "Supplier unavailable"}
-                      </p>
-                    </div>
-                    <Badge variant="outline">{order.lines.length} lines</Badge>
-                  </div>
-                  <div className="grid grid-cols-[2fr_.55fr_.7fr_.8fr_.7fr_1fr] gap-2 border-b bg-muted/20 px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
-                    <span>Product</span><span>UOM</span><span>Ordered</span><span>Available</span><span>Saved</span><span>Allocate</span>
-                  </div>
-                  <div className="divide-y">
-                    {order.lines.map((line) => {
-                      const pool = metrics.find(
-                        (item) =>
-                          item.product.key ===
-                          `${order.warehouseId}:${line.productId}:${order.supplierId ?? "unknown"}:${canonicalUnit(line.unit)}`,
-                      );
-                      const value = draft[line.id] || "0";
-                      const locked =
-                        !pool || pool.stock === null || line.quantityIssue;
-                      return (
-                        <div
-                          key={line.id}
-                          className="grid gap-2 p-3 sm:grid-cols-[2fr_.55fr_.7fr_.8fr_.7fr_1fr]"
-                        >
-                          <div>
-                            <p className="font-medium">{line.product}</p>
-                            <p className="text-xs text-muted-foreground">
-                              SKU {line.sku} · {line.unit}
-                            </p>
-                          </div>
-                          <span className="text-sm font-medium">
-                            {line.unit}
-                          </span>
-                          <span className="text-sm">
-                            {line.ordered} ordered
-                          </span>
-                          <span className="text-sm text-muted-foreground">
-                            {pool?.stock === null || !pool ? "Unverified" : quantityText(pool.stock)} {line.unit}
-                          </span>
-                          <span className="text-sm text-muted-foreground">
-                            Saved {saved[line.id] || "0"}
-                          </span>
-                          <Input
-                            aria-label={`Allocation for ${order.number} ${line.product}`}
-                            type="number"
-                            min={line.served}
-                            max={line.ordered}
-                            step="any"
-                            value={value}
-                            disabled={saving || locked}
-                            onChange={(event) =>
-                              pool && onUpdate(line, event.target.value, pool)
-                            }
-                          />
-                          {locked && (
-                            <p className="text-xs text-amber-700 sm:col-span-6">
-                              {!pool || pool.stock === null
-                                ? "Inventory is unverified for this product/UOM."
-                                : "This line requires reconciliation before editing."}
-                            </p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+            <div className="min-h-0 flex-1 overflow-y-auto p-5">
+              <SelectedOrdersAllocationMatrix
+                orders={selectedOrders}
+                metrics={metrics}
+                draft={draft}
+                saved={saved}
+                saving={saving}
+                onUpdate={onUpdate}
+              />
             </div>
             <div className="flex flex-wrap justify-end gap-2 border-t bg-background/95 p-4">
               <Button
@@ -1394,7 +1365,7 @@ function OrderSelectionQueue({
               </Button>
               <Button
                 className="bg-green-600 text-white hover:bg-green-700"
-                disabled={!eligibleIds.length || dirtyIds.length > 0 || saving}
+                disabled={!eligibleIds.length || saving}
                 onClick={() => setApprovalIds(eligibleIds)}
               >
                 <CheckCheck className="mr-2 h-4 w-4" />
@@ -1413,6 +1384,225 @@ function OrderSelectionQueue({
     </div>
         </div>
       )}
+    </div>
+  );
+}
+
+type SelectedAllocationRow = {
+  key: string;
+  product: ProductRow;
+  lines: { order: AllocationOrder; line: AllocationLine }[];
+};
+
+type SupplierAllocationGroup = {
+  key: string;
+  supplier: string;
+  orders: AllocationOrder[];
+  rows: SelectedAllocationRow[];
+};
+
+function SelectedOrdersAllocationMatrix({
+  orders,
+  metrics,
+  draft,
+  saved,
+  saving,
+  onUpdate,
+}: {
+  orders: AllocationOrder[];
+  metrics: ProductMetric[];
+  draft: Draft;
+  saved: Draft;
+  saving: boolean;
+  onUpdate: (line: AllocationLine, value: string, pool: ProductMetric) => void;
+}) {
+  const metricByKey = useMemo(
+    () => new Map(metrics.map((metric) => [metric.product.key, metric])),
+    [metrics],
+  );
+  const groups = useMemo<SupplierAllocationGroup[]>(() => {
+    const grouped = new Map<string, SupplierAllocationGroup>();
+    for (const order of orders) {
+      const key = order.supplierId === null
+        ? `name:${order.supplier || "unknown"}`
+        : String(order.supplierId);
+      const current = grouped.get(key) || {
+        key,
+        supplier: order.supplier || "Supplier unavailable",
+        orders: [],
+        rows: [],
+      };
+      current.orders.push(order);
+      for (const line of order.lines) {
+        const productKey = rowKey(order, line);
+        let row = current.rows.find((item) => item.key === productKey);
+        if (!row) {
+          row = {
+            key: productKey,
+            product: {
+              key: productKey,
+              warehouseId: order.warehouseId,
+              productId: line.productId,
+              supplierId: order.supplierId,
+              product: line.product,
+              sku: line.sku,
+              unit: line.unit,
+              supplier: order.supplier,
+            },
+            lines: [],
+          };
+          current.rows.push(row);
+        }
+        row.lines.push({ order, line });
+      }
+      grouped.set(key, current);
+    }
+    return [...grouped.values()]
+      .sort((a, b) => a.supplier.localeCompare(b.supplier))
+      .map((group) => ({
+        ...group,
+        orders: [...group.orders].sort((a, b) => a.number.localeCompare(b.number)),
+        rows: [...group.rows].sort((a, b) => a.product.product.localeCompare(b.product.product) || a.product.unit.localeCompare(b.product.unit)),
+      }));
+  }, [orders]);
+
+  if (!groups.length) {
+    return <p className="rounded-lg border p-8 text-center text-sm text-muted-foreground">Select at least one sales order to allocate.</p>;
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="rounded-lg border border-blue-200 bg-blue-50/60 p-3 text-sm text-blue-950">
+        Each checked sales order becomes a column. Orders are separated by supplier so each available-stock pool remains easy to read.
+      </div>
+      <div className="grid gap-4 lg:grid-cols-[190px_minmax(0,1fr)]">
+        <aside className="h-fit rounded-xl border bg-muted/20 p-3 lg:sticky lg:top-4">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">Selected orders</h3>
+            <Badge variant="secondary">{orders.length}</Badge>
+          </div>
+          <p className="mt-1 text-xs text-muted-foreground">Use the links to jump between supplier tables.</p>
+          <nav className="mt-3 space-y-3" aria-label="Selected sales orders">
+            {groups.map((group, groupIndex) => (
+              <div key={group.key}>
+                <a className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground hover:text-foreground" href={`#allocation-supplier-group-${groupIndex}`}>
+                  {group.supplier}
+                </a>
+                <div className="mt-1 space-y-1">
+                  {group.orders.map((order, index) => (
+                    <a key={order.id} className="block rounded-md px-2 py-1.5 text-xs hover:bg-background" href={`#allocation-order-${order.id}`}>
+                      <span className="font-semibold">SO #{index + 1}</span>
+                      <span className="mt-0.5 block truncate text-muted-foreground" title={order.number}>{order.number}</span>
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </nav>
+        </aside>
+        <div className="min-w-0 space-y-6">
+          {groups.map((group, groupIndex) => (
+        <section id={`allocation-supplier-group-${groupIndex}`} key={group.key} className="w-fit max-w-full space-y-2 rounded-xl border">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
+            <div>
+              <h3 className="font-semibold">{group.supplier}</h3>
+              <p className="text-xs text-muted-foreground">{group.orders.length} selected sales order{group.orders.length === 1 ? "" : "s"} · {group.rows.length} product/UOM row{group.rows.length === 1 ? "" : "s"}</p>
+            </div>
+            <Badge variant="outline">Supplier group</Badge>
+          </div>
+          <div className="max-w-full overflow-x-auto">
+            <table className="min-w-max border-separate border-spacing-0 text-xs">
+              <thead className="sticky top-0 z-10 bg-muted">
+                <tr className="bg-muted">
+                  <th className="sticky left-0 z-20 min-w-[220px] border-b border-r bg-muted p-3 text-left">Product / SKU</th>
+                  <th className="sticky left-[220px] z-20 min-w-[72px] border-b border-r bg-muted p-3 text-left">UOM</th>
+                  <th rowSpan={2} className="sticky left-[292px] z-20 min-w-[110px] border-b border-r bg-muted p-3 text-right">Available</th>
+                  {group.orders.map((order, index) => (
+                    <th id={`allocation-order-${order.id}`} key={order.id} colSpan={2} className="min-w-[220px] border-b border-r bg-blue-50 p-3 text-left text-blue-950">
+                      <span className="block font-semibold">SO #{index + 1}</span>
+                      <span className="block max-w-[210px] truncate font-normal" title={order.number}>{order.number}</span>
+                    </th>
+                  ))}
+                  <th rowSpan={2} className="min-w-[120px] border-b bg-muted p-3 text-right">Total</th>
+                </tr>
+                <tr className="bg-muted/80">
+                  <th className="sticky left-0 z-20 border-b border-r bg-muted/80 p-2" />
+                  <th className="sticky left-[220px] z-20 border-b border-r bg-muted/80 p-2" />
+                  {group.orders.map((order) => (
+                    <Fragment key={order.id}>
+                      <th className="min-w-[90px] border-b border-r bg-blue-50/80 p-2 text-right text-[11px] text-blue-950">Order Qty</th>
+                      <th className="min-w-[130px] border-b border-r bg-blue-50/80 p-2 text-left text-[11px] text-blue-950">Allocate</th>
+                    </Fragment>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {group.rows.map((row) => {
+                  const pool = metricByKey.get(row.key);
+                  const orderQty = row.lines.reduce((sum, item) => sum + quantity(item.line.ordered), 0n);
+                  const allocated = row.lines.reduce((sum, item) => sum + quantity(draft[item.line.id] || "0"), 0n);
+                  const remaining = pool?.stock === null || !pool ? null : pool.stock - allocated;
+                  return (
+                    <tr key={row.key} className="border-b last:border-b-0">
+                      <th className="sticky left-0 z-[1] min-w-[220px] border-r bg-background p-3 text-left font-medium">
+                        <span className="block">{row.product.product}</span>
+                        <span className="block text-[11px] font-normal text-muted-foreground">{row.product.sku}</span>
+                      </th>
+                      <td className="sticky left-[220px] z-[1] min-w-[72px] border-r bg-background p-3">{row.product.unit}</td>
+                      <td className="sticky left-[292px] z-[1] min-w-[110px] border-r bg-background p-3 text-right">
+                        {pool?.stock === null || !pool ? <span className="text-amber-700">Unknown</span> : quantityText(pool.stock)}
+                      </td>
+                      {group.orders.map((order) => {
+                        const entries = row.lines.filter((item) => item.order.id === order.id);
+                        if (!entries.length) return <Fragment key={order.id}><td className="border-r p-3 text-center text-muted-foreground">—</td><td className="border-r p-3 text-center text-muted-foreground">—</td></Fragment>;
+                        return (
+                          <Fragment key={order.id}>
+                          <td className="min-w-[90px] border-r p-3 text-right align-top font-medium">
+                            {quantityText(entries.reduce((sum, item) => sum + quantity(item.line.ordered), 0n))}
+                          </td>
+                          <td className="min-w-[130px] border-r p-2 align-top">
+                            <div className="space-y-2">
+                              {entries.map(({ line }) => {
+                                const value = draft[line.id] || "0";
+                                const dirty = value !== (saved[line.id] || "0");
+                                const locked = !pool || pool.stock === null || line.quantityIssue;
+                                return (
+                                  <div key={line.id}>
+                                    <Input
+                                      aria-label={`Allocation for ${order.number} ${line.product}`}
+                                      type="number"
+                                      min={line.served}
+                                      max={line.ordered}
+                                      step="any"
+                                      value={value}
+                                      disabled={saving || locked}
+                                      onChange={(event) => pool && onUpdate(line, event.target.value, pool)}
+                                      className={dirty ? "border-blue-400 bg-blue-50" : ""}
+                                    />
+                                    <span className="mt-1 block text-[10px] text-muted-foreground">of {line.ordered} ordered · saved {saved[line.id] || "0"}</span>
+                                    {locked && <span className="mt-1 block text-[10px] text-amber-700">{!pool || pool.stock === null ? "Stock unverified" : "Requires reconciliation"}</span>}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </td>
+                          </Fragment>
+                        );
+                      })}
+                      <td className={`min-w-[120px] p-3 text-right font-semibold ${remaining !== null && remaining < 0n ? "text-destructive" : ""}`}>
+                        <span className="block">{quantityText(allocated)} / {quantityText(orderQty)}</span>
+                        <span className="block text-[10px] font-normal text-muted-foreground">{remaining === null ? "Available unknown" : remaining < 0n ? "Over available" : `${quantityText(remaining)} left`}</span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
