@@ -85,7 +85,8 @@ export async function resolveAllocationAccess(): Promise<ReadContext> {
     let claims: RecordRow;
     try { claims = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString("utf8")); }
     catch { throw new AllocationError("INVALID_SESSION", "Invalid session", 401); }
-    if (claims.role !== "ADMIN" && (!Array.isArray(claims.subsystems) || !claims.subsystems.includes("crm"))) throw new AllocationError("CRM_DENIED", "CRM access is required");
+    const elevatedVisibility = ["ADMIN", "SUPERVISOR"].includes(String(claims.role || "").toUpperCase());
+    if (!elevatedVisibility && (!Array.isArray(claims.subsystems) || !claims.subsystems.includes("crm"))) throw new AllocationError("CRM_DENIED", "CRM access is required");
     if (typeof claims.email !== "string") throw new AllocationError("IDENTITY_UNRESOLVED", "The verified session has no canonical email");
     const users = await directusPage<{ user_id: number; user_fname: string; user_lname: string }>("user", { user_email: { _eq: claims.email } }, "user_id,user_fname,user_lname", 2, 0, "user_id");
     if (users.length !== 1) throw new AllocationError("IDENTITY_UNRESOLVED", "Cannot uniquely identify the current VOS user");
@@ -93,15 +94,21 @@ export async function resolveAllocationAccess(): Promise<ReadContext> {
     const modules = await directusPage<{ id: number }>("modules", { base_path: { _eq: MODULE_PATH }, status: { _eq: "active" } }, "id", 2);
     if (modules.length !== 1) throw new AllocationError("MODULE_NOT_REGISTERED", "An administrator must register Sales Order Allocation under Customer Hub before granting access");
     const grants = await directusPage<{ id: number }>("user_access_modules", { user_id: { _eq: user.user_id }, module_id: { _eq: modules[0].id } }, "id", 1);
-    if (claims.role !== "ADMIN" && !grants.length) throw new AllocationError("ALLOCATION_DENIED", "An explicit Allocation module grant is required. Salesman access does not grant allocation access.");
+    if (!elevatedVisibility && !grants.length) throw new AllocationError("ALLOCATION_DENIED", "An explicit Allocation module grant is required. Salesman access does not grant allocation access.");
+    let salesmanIds: number[] | undefined;
+    if (!elevatedVisibility) {
+        const accounts = await directusPage<{ id: number }>("salesman", { employee_id: { _eq: user.user_id }, isActive: { _eq: true } }, "id", 100);
+        salesmanIds = accounts.map(account => Number(account.id)).filter(Number.isSafeInteger);
+        if (!salesmanIds.length) throw new AllocationError("SALESMAN_SCOPE_UNRESOLVED", "No active salesman account is assigned to the current user.");
+    }
     // Verified existing FK: branches.branch_head -> user.user_id. Do not infer
     // warehouse authority from salesman assignments, encoder links or browser IDs.
-    // Allocation module access is the explicit capability granting warehouse-wide
-    // read scope. Salesman and branch-head assignments must not narrow the queue.
+    // The module grant permits access to the warehouse; non-admin order visibility
+    // is narrowed separately to the authenticated user's active salesman accounts.
     const branches = await readAll<{ id: number; branch_name: string }>("branches", {}, "id,branch_name");
     const allocationWarehouses = branches.filter(branch => branch.branch_name.trim().toUpperCase() === ALLOCATION_WAREHOUSE_NAME);
     if (allocationWarehouses.length !== 1) throw new AllocationError("WAREHOUSE_DENIED", "The branches table must contain exactly one WAREHOUSE - DRY22 branch for allocation.");
-    return { user: { id: user.user_id, name: `${user.user_fname} ${user.user_lname}`.trim() },
+    return { user: { id: user.user_id, name: `${user.user_fname} ${user.user_lname}`.trim() }, salesmanIds,
         warehouses: allocationWarehouses.map(branch => ({ id: branch.id, name: branch.branch_name })), sessionToken: token,
         capabilities: { read: true, preview: false, confirm: true, release: false, history: true, inventory: true } };
 }

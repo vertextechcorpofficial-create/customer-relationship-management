@@ -660,7 +660,7 @@ function ProductDetail({
           {selected.lines.map((item) => {
             const value = draft[item.line.id] || "0";
             const dirty = value !== (saved[item.line.id] || "0");
-            const locked = selected.stock === null || item.line.quantityIssue;
+            const locked = selected.stock === null || selected.stock <= 0n || item.line.quantityIssue;
             return (
               <div
                 key={item.line.id}
@@ -995,7 +995,7 @@ export function LegacyOrderAllocationView({
               );
               const value = draft[line.id] || "0";
               const isDirty = value !== (saved[line.id] || "0");
-              const locked = !pool || pool.stock === null || line.quantityIssue;
+              const locked = !pool || pool.stock === null || pool.stock <= 0n || line.quantityIssue;
               return (
                 <div
                   key={line.id}
@@ -1431,14 +1431,10 @@ function DraggableTableScroll({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="relative w-fit max-w-full min-w-0">
-      <div className="flex items-center justify-end gap-1 px-2 pb-1 text-[11px] text-muted-foreground" aria-hidden="true">
-        <MoveHorizontal className="h-3.5 w-3.5" />
-        <span>Drag horizontally</span>
-      </div>
+    <div className="relative w-full max-w-full min-w-0">
       <div
         ref={scrollRef}
-        className={`w-fit max-w-full overflow-x-auto overflow-y-clip overscroll-x-contain pb-3 touch-pan-y ${dragging ? "cursor-grabbing select-none" : "cursor-grab"}`}
+        className={`w-full max-w-full overflow-x-auto overflow-y-clip overscroll-x-contain pb-3 touch-pan-y ${dragging ? "cursor-grabbing select-none" : "cursor-grab"}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={stopDragging}
@@ -1603,37 +1599,41 @@ function SelectedOrdersAllocationMatrix({
             else groupRefs.current.delete(group.key);
           }}
           key={group.key}
-          className="w-fit max-w-full min-w-0 scroll-mt-2 space-y-2 rounded-xl border"
+          className="w-full min-w-0 scroll-mt-0 rounded-xl border"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
             <div>
               <h3 className="font-semibold">{group.supplier}</h3>
               <p className="text-xs text-muted-foreground">{group.orders.length} selected sales order{group.orders.length === 1 ? "" : "s"} · {group.rows.length} product/UOM row{group.rows.length === 1 ? "" : "s"}</p>
             </div>
-            <Badge variant="outline">Supplier group</Badge>
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1 text-[11px] text-muted-foreground" aria-hidden="true">
+                <MoveHorizontal className="h-3.5 w-3.5" />
+                <span>Drag horizontally</span>
+              </span>
+              <Badge variant="outline">Supplier group</Badge>
+            </div>
           </div>
           <DraggableTableScroll>
-            <table className="w-max min-w-0 border-separate border-spacing-0 text-xs">
+            <table className="w-max min-w-full table-fixed border-collapse border border-border text-xs">
               <thead className="sticky top-0 z-30 bg-muted">
                 <tr className="bg-muted">
-                  <th className="sticky left-0 z-20 min-w-[220px] border-b border-r bg-muted p-3 text-left">Product / SKU</th>
-                  <th className="sticky left-[220px] z-20 min-w-[72px] border-b border-r bg-muted p-3 text-left">UOM</th>
-                  <th rowSpan={2} className="sticky left-[292px] z-20 min-w-[110px] border-b border-r bg-muted p-3 text-right">Available</th>
+                  <th rowSpan={2} className="sticky left-0 z-20 w-[260px] min-w-[260px] border border-border bg-muted p-3 text-left">Product / SKU</th>
+                  <th rowSpan={2} className="sticky left-[260px] z-20 w-[90px] min-w-[90px] border border-border bg-muted p-3 text-left">UOM</th>
+                  <th rowSpan={2} className="sticky left-[350px] z-20 w-[110px] min-w-[110px] border border-border bg-muted p-3 text-right">Available</th>
                   {group.orders.map((order, index) => (
-                    <th id={`allocation-order-${order.id}`} key={order.id} colSpan={2} className="min-w-[220px] border-b border-r bg-blue-50 p-3 text-left text-blue-950">
+                    <th id={`allocation-order-${order.id}`} key={order.id} colSpan={2} className="min-w-[240px] border border-border bg-blue-50 p-3 text-left text-blue-950">
                       <span className="block font-semibold">SO #{index + 1}</span>
                       <span className="block max-w-[210px] truncate font-normal" title={order.number}>{order.number}</span>
                     </th>
                   ))}
-                  <th rowSpan={2} className="min-w-[120px] border-b bg-muted p-3 text-right">Total</th>
+                  <th rowSpan={2} className="sticky right-0 z-20 w-[130px] min-w-[130px] border border-border bg-muted p-3 text-right">Total</th>
                 </tr>
                 <tr className="bg-muted/80">
-                  <th className="sticky left-0 z-20 border-b border-r bg-muted/80 p-2" />
-                  <th className="sticky left-[220px] z-20 border-b border-r bg-muted/80 p-2" />
                   {group.orders.map((order) => (
                     <Fragment key={order.id}>
-                      <th className="min-w-[90px] border-b border-r bg-blue-50/80 p-2 text-right text-[11px] text-blue-950">Order Qty</th>
-                      <th className="min-w-[130px] border-b border-r bg-blue-50/80 p-2 text-left text-[11px] text-blue-950">Allocate</th>
+                      <th className="w-[100px] min-w-[100px] border border-border bg-blue-50/80 p-2 text-right text-[11px] text-blue-950">Order Qty</th>
+                      <th className="w-[140px] min-w-[140px] border border-border bg-blue-50/80 p-2 text-left text-[11px] text-blue-950">Allocate</th>
                     </Fragment>
                   ))}
                 </tr>
@@ -1645,29 +1645,29 @@ function SelectedOrdersAllocationMatrix({
                   const allocated = row.lines.reduce((sum, item) => sum + quantity(draft[item.line.id] || "0"), 0n);
                   const remaining = pool?.stock === null || !pool ? null : pool.stock - allocated;
                   return (
-                    <tr key={row.key} className="border-b last:border-b-0">
-                      <th className="sticky left-0 z-[1] min-w-[220px] border-r bg-background p-3 text-left font-medium">
+                    <tr key={row.key} className="border-b border-border odd:bg-muted/10 hover:bg-blue-50/40">
+                      <th className="sticky left-0 z-[1] w-[260px] min-w-[260px] border border-border bg-background p-3 text-left font-medium">
                         <span className="block">{row.product.product}</span>
                         <span className="block text-[11px] font-normal text-muted-foreground">{row.product.sku}</span>
                       </th>
-                      <td className="sticky left-[220px] z-[1] min-w-[72px] border-r bg-background p-3">{row.product.unit}</td>
-                      <td className="sticky left-[292px] z-[1] min-w-[110px] border-r bg-background p-3 text-right">
+                      <td className="sticky left-[260px] z-[1] w-[90px] min-w-[90px] border border-border bg-background p-3">{row.product.unit}</td>
+                      <td className="sticky left-[350px] z-[1] w-[110px] min-w-[110px] border border-border bg-background p-3 text-right">
                         {pool?.stock === null || !pool ? <span className="text-amber-700">Unknown</span> : quantityText(pool.stock)}
                       </td>
                       {group.orders.map((order) => {
                         const entries = row.lines.filter((item) => item.order.id === order.id);
-                        if (!entries.length) return <Fragment key={order.id}><td className="border-r p-3 text-center text-muted-foreground">—</td><td className="border-r p-3 text-center text-muted-foreground">—</td></Fragment>;
+                        if (!entries.length) return <Fragment key={order.id}><td className="border border-border p-3 text-center text-muted-foreground">—</td><td className="border border-border p-3 text-center text-muted-foreground">—</td></Fragment>;
                         return (
                           <Fragment key={order.id}>
-                          <td className="min-w-[90px] border-r p-3 text-right align-top font-medium">
+                          <td className="w-[100px] min-w-[100px] border border-border p-3 text-right align-top font-medium">
                             {quantityText(entries.reduce((sum, item) => sum + quantity(item.line.ordered), 0n))}
                           </td>
-                          <td className="min-w-[130px] border-r p-2 align-top">
+                          <td className="w-[140px] min-w-[140px] border border-border p-2 align-top">
                             <div className="space-y-2">
                               {entries.map(({ line }) => {
                                 const value = draft[line.id] || "0";
                                 const dirty = value !== (saved[line.id] || "0");
-                                const locked = !pool || pool.stock === null || line.quantityIssue;
+                              const locked = !pool || pool.stock === null || pool.stock <= 0n || line.quantityIssue;
                                 return (
                                   <div key={line.id}>
                                     <Input
@@ -1682,7 +1682,7 @@ function SelectedOrdersAllocationMatrix({
                                       className={dirty ? "border-blue-400 bg-blue-50" : ""}
                                     />
                                     <span className="mt-1 block text-[10px] text-muted-foreground">of {line.ordered} ordered · saved {saved[line.id] || "0"}</span>
-                                    {locked && <span className="mt-1 block text-[10px] text-amber-700">{!pool || pool.stock === null ? "Stock unverified" : "Requires reconciliation"}</span>}
+                                    {locked && <span className="mt-1 block text-[10px] text-amber-700">{!pool || pool.stock === null ? "Stock unverified" : pool.stock <= 0n ? "No available stock" : "Requires reconciliation"}</span>}
                                   </div>
                                 );
                               })}
@@ -1691,7 +1691,7 @@ function SelectedOrdersAllocationMatrix({
                           </Fragment>
                         );
                       })}
-                      <td className={`min-w-[120px] p-3 text-right font-semibold ${remaining !== null && remaining < 0n ? "text-destructive" : ""}`}>
+                      <td className={`sticky right-0 z-[1] w-[130px] min-w-[130px] border border-border bg-background p-3 text-right font-semibold ${remaining !== null && remaining < 0n ? "text-destructive" : ""}`}>
                         <span className="block">{quantityText(allocated)} / {quantityText(orderQty)}</span>
                         <span className="block text-[10px] font-normal text-muted-foreground">{remaining === null ? "Available unknown" : remaining < 0n ? "Over available" : `${quantityText(remaining)} left`}</span>
                       </td>

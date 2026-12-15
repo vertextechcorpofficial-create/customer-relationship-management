@@ -2,6 +2,7 @@ export interface Warehouse { id: number; name: string }
 export interface AllocationContext {
     user: { id: number; name: string };
     warehouses: Warehouse[];
+    salesmanIds?: number[];
     capabilities: { read: boolean; preview: boolean; confirm: boolean; release: boolean; history: boolean; inventory: boolean };
 }
 export interface AllocationLine {
