@@ -1432,10 +1432,6 @@ function DraggableTableScroll({ children }: { children: ReactNode }) {
 
   return (
     <div className="relative w-full max-w-full min-w-0">
-      <div className="flex items-center justify-end gap-1 px-2 pb-1 text-[11px] text-muted-foreground" aria-hidden="true">
-        <MoveHorizontal className="h-3.5 w-3.5" />
-        <span>Drag horizontally</span>
-      </div>
       <div
         ref={scrollRef}
         className={`w-full max-w-full overflow-x-auto overflow-y-clip overscroll-x-contain pb-3 touch-pan-y ${dragging ? "cursor-grabbing select-none" : "cursor-grab"}`}
@@ -1603,14 +1599,20 @@ function SelectedOrdersAllocationMatrix({
             else groupRefs.current.delete(group.key);
           }}
           key={group.key}
-          className="w-full min-w-0 scroll-mt-2 space-y-2 rounded-xl border"
+          className="w-full min-w-0 scroll-mt-0 rounded-xl border"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/30 px-4 py-3">
             <div>
               <h3 className="font-semibold">{group.supplier}</h3>
               <p className="text-xs text-muted-foreground">{group.orders.length} selected sales order{group.orders.length === 1 ? "" : "s"} · {group.rows.length} product/UOM row{group.rows.length === 1 ? "" : "s"}</p>
             </div>
-            <Badge variant="outline">Supplier group</Badge>
+            <div className="flex items-center gap-3">
+              <span className="flex items-center gap-1 text-[11px] text-muted-foreground" aria-hidden="true">
+                <MoveHorizontal className="h-3.5 w-3.5" />
+                <span>Drag horizontally</span>
+              </span>
+              <Badge variant="outline">Supplier group</Badge>
+            </div>
           </div>
           <DraggableTableScroll>
             <table className="w-max min-w-full table-fixed border-collapse border border-border text-xs">
