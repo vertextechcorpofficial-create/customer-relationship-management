@@ -111,6 +111,7 @@ export async function GET(req: NextRequest) {
         const recycledInvoiceMap = new Map<string, { invoice_id: number; invoice_no: string }[]>();
         const voidInvoiceMap = new Map<string, { invoice_id: number; invoice_no: string }[]>();
         const invoiceRequestStatuses = new Map<number, string[]>();
+        const normalizationRequestStatuses = new Map<number, string[]>();
         const approvedRequestOrderNos = new Set<string>();
         if (allOrderNos) {
             const invoiceRes = await fetch(
@@ -140,26 +141,29 @@ export async function GET(req: NextRequest) {
                     .map((inv: { invoice_id?: number }) => inv.invoice_id)
                     .filter((id: number | undefined): id is number => id !== undefined && id !== null);
                 if (invoiceIds.length > 0) {
-                    const requestQueries = [
-                        `${DIRECTUS_BASE}/items/invoice_cancellation_requests?filter[invoice_id][_in]=${encodeURIComponent(invoiceIds.join(","))}&fields=invoice_id,status&limit=-1`,
-                        `${DIRECTUS_BASE}/items/normalize_recycled_invoice_requests?filter[invoice_id][_in]=${encodeURIComponent(invoiceIds.join(","))}&fields=invoice_id,status&limit=-1`,
+                    const requestQueries: { url: string; statuses: Map<number, string[]> }[] = [
+                        { url: `${DIRECTUS_BASE}/items/invoice_cancellation_requests?filter[invoice_id][_in]=${encodeURIComponent(invoiceIds.join(","))}&fields=invoice_id,status&limit=-1`, statuses: invoiceRequestStatuses },
+                        { url: `${DIRECTUS_BASE}/items/normalize_recycled_invoice_requests?filter[invoice_id][_in]=${encodeURIComponent(invoiceIds.join(","))}&fields=invoice_id,status&limit=-1`, statuses: normalizationRequestStatuses },
                     ];
-                    const requestResponses = await Promise.all(requestQueries.map((requestUrl) =>
-                        fetch(requestUrl, { headers: directusHeaders(), cache: "no-store" }).catch(() => null)
+                    const requestResponses = await Promise.all(requestQueries.map((request) =>
+                        fetch(request.url, { headers: directusHeaders(), cache: "no-store" }).then((response) => ({ response, statuses: request.statuses })).catch(() => null)
                     ));
-                    for (const requestResponse of requestResponses) {
-                        if (!requestResponse?.ok) continue;
-                        const requestData = await requestResponse.json();
+                    for (const requestResult of requestResponses) {
+                        if (!requestResult?.response.ok) continue;
+                        const requestData = await requestResult.response.json();
                         for (const request of (requestData.data || [])) {
                             const id = Number(request.invoice_id);
                             if (!Number.isFinite(id)) continue;
-                            const statuses = invoiceRequestStatuses.get(id) || [];
+                            const statuses = requestResult.statuses.get(id) || [];
                             statuses.push(String(request.status || ""));
-                            invoiceRequestStatuses.set(id, statuses);
+                            requestResult.statuses.set(id, statuses);
                         }
                     }
                     for (const invoice of (invoiceData.data || [])) {
-                        const statuses = (invoiceRequestStatuses.get(Number(invoice.invoice_id)) || [])
+                        const statuses = [
+                            ...(invoiceRequestStatuses.get(Number(invoice.invoice_id)) || []),
+                            ...(normalizationRequestStatuses.get(Number(invoice.invoice_id)) || []),
+                        ]
                             .map((status) => String(status).trim().toUpperCase());
                         const hasApproved = statuses.includes("APPROVED") || statuses.includes("ACCEPTED");
                         const hasPending = statuses.includes("PENDING");
@@ -176,6 +180,9 @@ export async function GET(req: NextRequest) {
             const isApproved = normalized.includes("APPROVED") || normalized.includes("ACCEPTED");
             return normalized.includes("PENDING") || !isApproved;
         };
+        const isNormalizationPending = (invoiceId: number) =>
+            (normalizationRequestStatuses.get(invoiceId) || [])
+                .some((status) => status.trim().toUpperCase() === "PENDING");
 
         // ── 3. Build enriched response ────────────────────────────────────────
         const enrichedOrders = orders.map((o: { order_no: string; customer_code: string; not_fulfilled_at?: string } & Record<string, unknown>) => {
@@ -184,7 +191,7 @@ export async function GET(req: NextRequest) {
                 ? recycledInvoiceMap.get(o.order_no) || []
                 : [];
             const pendingVoidInvoices = voidInvoices.filter((invoice) => isInvoicePending(invoice.invoice_id));
-            const pendingExistingInvoices = existingInvoices.filter((invoice) => isInvoicePending(invoice.invoice_id));
+            const pendingExistingInvoices = existingInvoices.filter((invoice) => isNormalizationPending(invoice.invoice_id));
 
             return {
                 ...o,
