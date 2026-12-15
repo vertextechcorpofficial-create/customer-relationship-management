@@ -19,7 +19,12 @@ async function byValues<T>(collection: string, field: string, values: (string | 
 
 function validatedQuantity(value: unknown): string {
     if (typeof value !== "string" && typeof value !== "number") throw new AllocationError("INVALID_ORDER_QUANTITY", "Order quantities need reconciliation; no partial result was used", 503);
-    try { return quantityText(quantity(value)); }
+    const text = String(value).trim();
+    // A numeric negative running balance is a valid inventory lookup with no
+    // allocatable stock. Expose it as zero instead of misclassifying it as an
+    // unknown mapping; malformed values still fail closed below.
+    if (/^-\d{1,24}(?:\.\d{1,6})?$/.test(text)) return "0";
+    try { return quantityText(quantity(text)); }
     catch { throw new AllocationError("INVALID_ORDER_QUANTITY", "Order quantities need reconciliation; no partial result was used", 503); }
 }
 function safeQuantity(value: unknown): string | null {
@@ -61,9 +66,17 @@ async function reportedInventory(context: ReadContext, warehouse: Warehouse, ord
         demand.set(key, { amount: (previous?.amount || 0n) + quantity(line.unaccountedDemand), line, supplierId: order.supplierId, supplier: order.supplier });
     }
     for (const [key, candidate] of demand) {
-        const matches = [...result.values()].filter(row => `${row.productId}:${row.supplierId ?? "unknown"}` === key);
+        const matches = [...result.values()].filter(row => `${row.productId}:${row.supplierId ?? "unknown"}` === key && canonicalUnit(row.unit) === canonicalUnit(candidate.line.unit));
         if (matches.length === 1) matches[0].candidateDemand = quantityText(candidate.amount);
-        else {
+        else if (matches.length === 0 && candidate.supplierId !== null && canonicalUnit(candidate.line.unit) !== "Unverified UOM") {
+            // A valid SKU/UOM with no warehouse row is a normal zero-stock
+            // condition, not an unverified lookup. Preserve Unknown for
+            // ambiguous or malformed inventory mappings only.
+            const zeroKey = `${warehouse.id}:${candidate.line.productId}:${candidate.supplierId ?? "unknown"}:${canonicalUnit(candidate.line.unit)}`;
+            result.set(zeroKey, { key: zeroKey, productId: candidate.line.productId, product: candidate.line.product, sku: candidate.line.sku,
+                unit: canonicalUnit(candidate.line.unit), supplierId: candidate.supplierId, supplier: candidate.supplier, reportedStock: "0", reserved: null,
+                availableToPromise: null, candidateDemand: quantityText(candidate.amount), shortage: null, ambiguous: false });
+        } else {
             const diagnosticKey = `demand:${warehouse.id}:${key}`;
             result.set(diagnosticKey, { key: diagnosticKey, productId: candidate.line.productId, product: candidate.line.product, sku: candidate.line.sku, unit: candidate.line.unit,
                 supplierId: candidate.supplierId, supplier: candidate.supplier, reportedStock: null, reserved: null, availableToPromise: null,
@@ -94,9 +107,10 @@ export async function allocationSnapshot(context: ReadContext, warehouse: Wareho
     // It is never accepted from a browser as an authorized warehouse selection.
     if (warehouse.id !== 0) warehouse = requireWarehouse(context, warehouse.id);
     if (!Number.isSafeInteger(historyPage) || historyPage < 1 || historyPage > 100) throw new AllocationError("INVALID_PAGE", "Invalid history page", 400);
-    // Match Sales Order Draft's source filter exactly: all sales_order records
-    // with order_status=Draft for this warehouse. No signed-in salesman filter.
-    const headerFilter = { branch_id: warehouse.id === 0 ? { _null: true } : { _eq: warehouse.id }, order_status: { _eq: "Draft" } };
+    // Match Sales Order Draft's source filter and apply the authenticated
+    // salesman scope for non-admin users.
+    const headerFilter = { branch_id: warehouse.id === 0 ? { _null: true } : { _eq: warehouse.id }, order_status: { _eq: "Draft" },
+        ...(context.salesmanIds ? { salesman_id: { _in: context.salesmanIds } } : {}) };
     const headerFields = "order_id,order_no,customer_code,salesman_id,supplier_id,branch_id,order_status,order_date,isCancelled,isDelivered";
     // `destination` is not part of the deployed sales_order schema. Requesting
     // it first produces a noisy 403 before falling back to the valid fields.

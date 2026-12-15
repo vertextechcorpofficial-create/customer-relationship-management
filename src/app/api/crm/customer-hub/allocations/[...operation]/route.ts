@@ -52,6 +52,7 @@ function parseIds(value: unknown): number[] {
 async function allocationWarehouseDraftOrders(orderIds: number[], context: Awaited<ReturnType<typeof resolveAllocationAccess>>) {
     const rows = await directusPage<Record<string, unknown>>("sales_order", {
         order_id: { _in: orderIds }, branch_id: { _eq: context.warehouses[0].id }, order_status: { _eq: "Draft" },
+        ...(context.salesmanIds ? { salesman_id: { _in: context.salesmanIds } } : {}),
     }, "order_id,branch_id,order_status,allocated_amount,modified_date,for_consolidation_at", 150, 0, "order_id");
     if (rows.length !== orderIds.length) throw new AllocationError("ORDER_NOT_ELIGIBLE", "Every selected order must still be a Draft at Warehouse - DRY22.", 409);
     return rows;
