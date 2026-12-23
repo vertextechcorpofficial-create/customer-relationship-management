@@ -159,7 +159,14 @@ export async function GET(req: NextRequest) {
 
             // Filter building
             const filters: { _and: Record<string, unknown>[] } = {
-                _and: []
+                _and: [
+                    {
+                        _or: [
+                            { transaction_status: { _null: true } },
+                            { transaction_status: { _nin: ["VOID", "CANCELLED"] } }
+                        ]
+                    }
+                ]
             };
 
             // Filter by Sales Type if specified and not 'all'
@@ -331,7 +338,16 @@ export async function GET(req: NextRequest) {
             const isDispatched = searchParams.get("isDispatched") === "true";
 
             // Filter building (Matches worklist logic)
-            const filters: { _and: Record<string, unknown>[] } = { _and: [] };
+            const filters: { _and: Record<string, unknown>[] } = {
+                _and: [
+                    {
+                        _or: [
+                            { transaction_status: { _null: true } },
+                            { transaction_status: { _nin: ["VOID", "CANCELLED"] } }
+                        ]
+                    }
+                ]
+            };
 
             if (salesTypeId && salesTypeId !== "all") {
                 filters._and.push({ sales_type: { _eq: salesTypeId } });
