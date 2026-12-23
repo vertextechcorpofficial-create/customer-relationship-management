@@ -1009,12 +1009,11 @@ export async function GET(req: NextRequest) {
             };
 
             if (search) {
-                const searchDecoded = decodeURIComponent(search);
                 filters._and.push({
                     _or: [
-                        { customer_name: { _icontains: searchDecoded } },
-                        { customer_code: { _icontains: searchDecoded } },
-                        { store_name: { _icontains: searchDecoded } }
+                        { customer_name: { _icontains: search } },
+                        { customer_code: { _icontains: search } },
+                        { store_name: { _icontains: search } }
                     ]
                 });
             }

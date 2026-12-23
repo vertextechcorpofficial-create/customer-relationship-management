@@ -57,6 +57,9 @@ interface SiteSalesListProps {
     salesTypes: SalesType[];
     totalCount: number;
     onSearchCustomers?: (search: string) => Promise<void>;
+    onLoadMoreCustomers?: () => Promise<void>;
+    hasMoreCustomers?: boolean;
+    isLoadingMoreCustomers?: boolean;
     onFilterChange: (filters: WorklistFilters) => void;
 }
 
@@ -66,6 +69,9 @@ export const SiteSalesList: React.FC<SiteSalesListProps> = ({
     salesmen,
     customers,
     onSearchCustomers,
+    onLoadMoreCustomers,
+    hasMoreCustomers,
+    isLoadingMoreCustomers,
     salesTypes,
     totalCount,
     onFilterChange 
@@ -102,6 +108,14 @@ export const SiteSalesList: React.FC<SiteSalesListProps> = ({
         }, 500);
         return () => clearTimeout(timer);
     }, [searchCustomerQuery, onSearchCustomers]);
+
+    const handleCustomerListScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+        if (!onLoadMoreCustomers || !hasMoreCustomers || isLoadingMoreCustomers) return;
+        const target = e.currentTarget;
+        if (target.scrollHeight - target.scrollTop <= target.clientHeight + 24) {
+            onLoadMoreCustomers();
+        }
+    }, [onLoadMoreCustomers, hasMoreCustomers, isLoadingMoreCustomers]);
 
     const applyFilters = useCallback(() => {
         onFilterChange({
@@ -410,7 +424,7 @@ export const SiteSalesList: React.FC<SiteSalesListProps> = ({
                                         value={searchCustomerQuery}
                                         onValueChange={setSearchCustomerQuery}
                                     />
-                                    <CommandList>
+                                    <CommandList className="max-h-[300px]" onScroll={handleCustomerListScroll}>
                                         <CommandEmpty>No results found.</CommandEmpty>
                                         <CommandGroup>
                                             <CommandItem
@@ -448,6 +462,25 @@ export const SiteSalesList: React.FC<SiteSalesListProps> = ({
                                                 </CommandItem>
                                             ))}
                                         </CommandGroup>
+                                        {isLoadingMoreCustomers && (
+                                            <div className="py-2 text-center text-xs flex items-center justify-center text-slate-400">
+                                                <Loader2 className="h-3 w-3 animate-spin mr-2" />
+                                                Loading more customers...
+                                            </div>
+                                        )}
+                                        {!isLoadingMoreCustomers && hasMoreCustomers && onLoadMoreCustomers && (
+                                            <div className="p-1.5 border-t border-slate-100 dark:border-slate-800">
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="w-full h-7 text-xs font-medium text-primary"
+                                                    onClick={() => onLoadMoreCustomers()}
+                                                >
+                                                    Load more customers
+                                                </Button>
+                                            </div>
+                                        )}
                                     </CommandList>
                                 </Command>
                             </PopoverContent>

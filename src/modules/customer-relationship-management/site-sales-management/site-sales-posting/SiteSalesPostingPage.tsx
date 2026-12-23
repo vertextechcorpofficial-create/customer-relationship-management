@@ -22,9 +22,12 @@ export const SiteSalesPostingPage = () => {
         fetchUtilityData, 
         salesmen, 
         customers,
+        hasMoreCustomers,
+        isLoadingMoreCustomers,
         salesTypes,
         totalCount,
-        searchCustomersAction
+        searchCustomersAction,
+        loadMoreCustomersAction
     } = useSiteSalesPosting();
 
     useEffect(() => {
@@ -54,6 +57,9 @@ export const SiteSalesPostingPage = () => {
                     salesmen={salesmen}
                     customers={customers}
                     onSearchCustomers={searchCustomersAction}
+                    onLoadMoreCustomers={loadMoreCustomersAction}
+                    hasMoreCustomers={hasMoreCustomers}
+                    isLoadingMoreCustomers={isLoadingMoreCustomers}
                     salesTypes={salesTypes}
                     totalCount={totalCount}
                     onFilterChange={handleFilterChange}

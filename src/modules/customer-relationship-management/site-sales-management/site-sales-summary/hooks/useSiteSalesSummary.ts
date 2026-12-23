@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef } from "react";
 import { toast } from "sonner";
 import { siteSalesSummaryProvider } from "../providers/fetchProvider";
 import {
@@ -23,6 +23,8 @@ interface UseSiteSalesSummaryReturn {
     stats: SiteSalesSummaryStats;
     salesmen: Salesman[];
     customers: Customer[];
+    hasMoreCustomers: boolean;
+    isLoadingMoreCustomers: boolean;
     salesTypes: SalesType[];
     companyData: Record<string, unknown> | null;
     templates: PdfTemplate[];
@@ -33,12 +35,20 @@ interface UseSiteSalesSummaryReturn {
     fetchDetails: (invoiceId: number | string) => Promise<{ details: SalesInvoiceDetail[], linkedDocs: LinkedDocument[] }>;
     fetchUtilityData: () => Promise<void>;
     fetchAllForExport: (params: WorklistFilters) => Promise<SalesInvoiceHeader[]>;
+    searchCustomersAction: (search: string) => Promise<void>;
+    loadMoreCustomersAction: () => Promise<void>;
 }
 
 export const useSiteSalesSummary = (): UseSiteSalesSummaryReturn => {
     const [worklist, setWorklist] = useState<SalesInvoiceHeader[]>([]);
     const [salesmen, setSalesmen] = useState<Salesman[]>([]);
     const [customers, setCustomers] = useState<Customer[]>([]);
+    const [hasMoreCustomers, setHasMoreCustomers] = useState<boolean>(false);
+    const [isLoadingMoreCustomers, setIsLoadingMoreCustomers] = useState<boolean>(false);
+    const customerPageRef = useRef<number>(1);
+    const customerSearchRef = useRef<string>("");
+    const loadingMoreRef = useRef<boolean>(false);
+    const CUSTOMER_PAGE_SIZE = 50;
     const [salesTypes, setSalesTypes] = useState<SalesType[]>([]);
     const [companyData, setCompanyData] = useState<Record<string, unknown> | null>(null);
     const [templates, setTemplates] = useState<PdfTemplate[]>([]);
@@ -111,8 +121,11 @@ export const useSiteSalesSummary = (): UseSiteSalesSummaryReturn => {
             const sm = await siteSalesSummaryProvider.getSalesmen();
             setSalesmen(sm);
 
-            const cs = await siteSalesSummaryProvider.getCustomers();
+            const cs = await siteSalesSummaryProvider.getCustomers("", 1, CUSTOMER_PAGE_SIZE);
             setCustomers(cs);
+            customerPageRef.current = 1;
+            customerSearchRef.current = "";
+            setHasMoreCustomers(cs.length >= CUSTOMER_PAGE_SIZE);
 
             const st = await siteSalesSummaryProvider.getSalesTypes();
             setSalesTypes(st);
@@ -137,10 +150,54 @@ export const useSiteSalesSummary = (): UseSiteSalesSummaryReturn => {
         }
     }, []);
 
+    const searchCustomersAction = useCallback(async (search: string) => {
+        customerSearchRef.current = search;
+        customerPageRef.current = 1;
+        setIsLoadingMoreCustomers(true);
+        try {
+            const cs = await siteSalesSummaryProvider.getCustomers(search, 1, CUSTOMER_PAGE_SIZE);
+            if (customerSearchRef.current === search) {
+                setCustomers(cs);
+                setHasMoreCustomers(cs.length >= CUSTOMER_PAGE_SIZE);
+            }
+        } catch (err) {
+            console.error("Search customers error:", err);
+        } finally {
+            setIsLoadingMoreCustomers(false);
+        }
+    }, []);
+
+    const loadMoreCustomersAction = useCallback(async () => {
+        if (loadingMoreRef.current) return;
+        loadingMoreRef.current = true;
+        setIsLoadingMoreCustomers(true);
+        const nextPage = customerPageRef.current + 1;
+        const activeSearch = customerSearchRef.current;
+        try {
+            const cs = await siteSalesSummaryProvider.getCustomers(activeSearch, nextPage, CUSTOMER_PAGE_SIZE);
+            if (customerSearchRef.current === activeSearch) {
+                setCustomers(prev => {
+                    const existing = new Set(prev.map(p => p.customer_code));
+                    const unique = cs.filter(c => !existing.has(c.customer_code));
+                    return [...prev, ...unique];
+                });
+                customerPageRef.current = nextPage;
+                setHasMoreCustomers(cs.length >= CUSTOMER_PAGE_SIZE);
+            }
+        } catch (err) {
+            console.error("Load more customers error:", err);
+        } finally {
+            loadingMoreRef.current = false;
+            setIsLoadingMoreCustomers(false);
+        }
+    }, []);
+
     return {
         worklist,
         salesmen,
         customers,
+        hasMoreCustomers,
+        isLoadingMoreCustomers,
         salesTypes,
         companyData,
         templates,
@@ -154,5 +211,7 @@ export const useSiteSalesSummary = (): UseSiteSalesSummaryReturn => {
         fetchDetails,
         fetchUtilityData,
         fetchAllForExport,
+        searchCustomersAction,
+        loadMoreCustomersAction,
     };
 };

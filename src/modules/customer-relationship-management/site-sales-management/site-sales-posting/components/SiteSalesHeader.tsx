@@ -7,7 +7,7 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Check, ChevronsUpDown, Calendar as CalendarIcon, Hash, RotateCw } from "lucide-react";
+import { Check, ChevronsUpDown, Calendar as CalendarIcon, Hash, RotateCw, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
     Customer,
@@ -25,6 +25,9 @@ interface SiteSalesHeaderProps {
     // Selection State
     customers: Customer[];
     onSearchCustomers?: (search: string) => Promise<void>;
+    onLoadMoreCustomers?: () => Promise<void>;
+    hasMoreCustomers?: boolean;
+    isLoadingMoreCustomers?: boolean;
     selectedCustomer: Customer | null;
     onCustomerSelect: (customer: Customer) => void;
 
@@ -72,7 +75,7 @@ interface SiteSalesHeaderProps {
 }
 
 export function SiteSalesHeader({
-    customers, onSearchCustomers, selectedCustomer, onCustomerSelect,
+    customers, onSearchCustomers, onLoadMoreCustomers, hasMoreCustomers, isLoadingMoreCustomers, selectedCustomer, onCustomerSelect,
     masterUsers, selectedSalesman, onSalesmanSelect,
     accounts, selectedAccount, loadingAccounts, onAccountSelect,
     suppliers, selectedSupplier, onSupplierSelect,
@@ -100,6 +103,14 @@ export function SiteSalesHeader({
         }, 500);
         return () => clearTimeout(timer);
     }, [searchCustomerQuery, onSearchCustomers]);
+
+    const handleCustomerListScroll = (e: React.UIEvent<HTMLDivElement>) => {
+        if (!onLoadMoreCustomers || !hasMoreCustomers || isLoadingMoreCustomers) return;
+        const target = e.currentTarget;
+        if (target.scrollHeight - target.scrollTop <= target.clientHeight + 24) {
+            onLoadMoreCustomers();
+        }
+    };
 
     const activeCustomerPaymentTerm = selectedCustomer?.payment_term
         ? paymentTerms.find(t => t.id.toString() === selectedCustomer.payment_term?.toString())
@@ -151,7 +162,7 @@ export function SiteSalesHeader({
                                     value={searchCustomerQuery}
                                     onValueChange={setSearchCustomerQuery}
                                 />
-                                <CommandList className="max-h-[300px]">
+                                <CommandList className="max-h-[300px]" onScroll={handleCustomerListScroll}>
                                     <CommandEmpty>No customer found.</CommandEmpty>
                                     <CommandGroup>
                                         {customers.filter(c => c.isActive !== 0).map(c => (
@@ -171,6 +182,25 @@ export function SiteSalesHeader({
                                             </CommandItem>
                                         ))}
                                     </CommandGroup>
+                                    {isLoadingMoreCustomers && (
+                                        <div className="py-2 text-center text-xs flex items-center justify-center text-slate-400">
+                                            <Loader2 className="h-3 w-3 animate-spin mr-2" />
+                                            Loading more customers...
+                                        </div>
+                                    )}
+                                    {!isLoadingMoreCustomers && hasMoreCustomers && onLoadMoreCustomers && (
+                                        <div className="p-1.5 border-t border-slate-100 dark:border-slate-800">
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                size="sm"
+                                                className="w-full h-7 text-xs font-medium text-primary"
+                                                onClick={() => onLoadMoreCustomers()}
+                                            >
+                                                Load more customers
+                                            </Button>
+                                        </div>
+                                    )}
                                 </CommandList>
                             </Command>
                         </PopoverContent>

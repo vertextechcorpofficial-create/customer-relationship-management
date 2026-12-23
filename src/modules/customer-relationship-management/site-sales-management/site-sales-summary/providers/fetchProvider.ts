@@ -53,8 +53,8 @@ export const siteSalesSummaryProvider = {
         return res.json();
     },
 
-    getCustomers: async (search: string = ""): Promise<Customer[]> => {
-        const res = await fetch(`${API_BASE}?type=customers&search=${search}`);
+    getCustomers: async (search: string = "", page: number = 1, limit: number = 50): Promise<Customer[]> => {
+        const res = await fetch(`${API_BASE}?type=customers&search=${encodeURIComponent(search)}&page=${page}&limit=${limit}`);
         if (!res.ok) throw new Error("Failed to fetch customers");
         return res.json();
     },

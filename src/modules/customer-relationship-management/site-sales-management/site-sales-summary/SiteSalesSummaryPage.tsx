@@ -23,7 +23,11 @@ export const SiteSalesSummaryPage = () => {
         salesTypes,
         totalCount,
         companyData,
-        templates
+        templates,
+        hasMoreCustomers,
+        isLoadingMoreCustomers,
+        searchCustomersAction,
+        loadMoreCustomersAction
     } = useSiteSalesSummary();
 
     useEffect(() => {
@@ -64,6 +68,10 @@ export const SiteSalesSummaryPage = () => {
                 isLoading={isLoading}
                 salesmen={salesmen}
                 customers={customers}
+                onSearchCustomers={searchCustomersAction}
+                onLoadMoreCustomers={loadMoreCustomersAction}
+                hasMoreCustomers={hasMoreCustomers}
+                isLoadingMoreCustomers={isLoadingMoreCustomers}
                 salesTypes={salesTypes}
                 totalCount={totalCount}
                 stats={stats}
