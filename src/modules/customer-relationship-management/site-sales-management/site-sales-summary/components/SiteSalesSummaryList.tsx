@@ -73,6 +73,10 @@ interface SiteSalesSummaryListProps {
     isLoading: boolean;
     salesmen: Salesman[];
     customers: Customer[];
+    onSearchCustomers?: (search: string) => Promise<void>;
+    onLoadMoreCustomers?: () => Promise<void>;
+    hasMoreCustomers?: boolean;
+    isLoadingMoreCustomers?: boolean;
     salesTypes: SalesType[];
     totalCount: number;
     stats: SiteSalesSummaryStats;
@@ -87,6 +91,10 @@ export const SiteSalesSummaryList: React.FC<SiteSalesSummaryListProps> = ({
     isLoading,
     salesmen,
     customers,
+    onSearchCustomers,
+    onLoadMoreCustomers,
+    hasMoreCustomers,
+    isLoadingMoreCustomers,
     salesTypes,
     totalCount,
     stats,
@@ -111,7 +119,24 @@ export const SiteSalesSummaryList: React.FC<SiteSalesSummaryListProps> = ({
     const [dateTo, setDateTo] = useState("");
     const [sorting, setSorting] = useState<SortingState>([{ id: "invoice_date", desc: true }]);
     const [openCustomer, setOpenCustomer] = useState(false);
+    const [searchCustomerQuery, setSearchCustomerQuery] = useState("");
     const [openSalesman, setOpenSalesman] = useState(false);
+
+    useEffect(() => {
+        if (!onSearchCustomers) return;
+        const timer = setTimeout(() => {
+            onSearchCustomers(searchCustomerQuery);
+        }, 500);
+        return () => clearTimeout(timer);
+    }, [searchCustomerQuery, onSearchCustomers]);
+    const handleCustomerListScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+        if (!onLoadMoreCustomers || !hasMoreCustomers || isLoadingMoreCustomers) return;
+        const target = e.currentTarget;
+        if (target.scrollHeight - target.scrollTop <= target.clientHeight + 24) {
+            onLoadMoreCustomers();
+        }
+    }, [onLoadMoreCustomers, hasMoreCustomers, isLoadingMoreCustomers]);
+
     const [isExporting, setIsExporting] = useState<"excel" | "pdf" | null>(null);
 
     // Pagination state
@@ -607,9 +632,13 @@ export const SiteSalesSummaryList: React.FC<SiteSalesSummaryListProps> = ({
                                 </Button>
                             </PopoverTrigger>
                             <PopoverContent className="w-[300px] p-0" align="start">
-                                <Command>
-                                    <CommandInput placeholder="Search customer..." />
-                                    <CommandList>
+                                <Command shouldFilter={!onSearchCustomers}>
+                                    <CommandInput
+                                        placeholder="Search customer..."
+                                        value={searchCustomerQuery}
+                                        onValueChange={setSearchCustomerQuery}
+                                    />
+                                    <CommandList className="max-h-[300px]" onScroll={handleCustomerListScroll}>
                                         <CommandEmpty>No results found.</CommandEmpty>
                                         <CommandGroup>
                                             <CommandItem
@@ -647,6 +676,25 @@ export const SiteSalesSummaryList: React.FC<SiteSalesSummaryListProps> = ({
                                                 </CommandItem>
                                             ))}
                                         </CommandGroup>
+                                        {isLoadingMoreCustomers && (
+                                            <div className="py-2 text-center text-xs flex items-center justify-center text-slate-400">
+                                                <Loader2 className="h-3 w-3 animate-spin mr-2" />
+                                                Loading more customers...
+                                            </div>
+                                        )}
+                                        {!isLoadingMoreCustomers && hasMoreCustomers && onLoadMoreCustomers && (
+                                            <div className="p-1.5 border-t border-slate-100 dark:border-slate-800">
+                                                <Button
+                                                    type="button"
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="w-full h-7 text-xs font-medium text-primary"
+                                                    onClick={() => onLoadMoreCustomers()}
+                                                >
+                                                    Load more customers
+                                                </Button>
+                                            </div>
+                                        )}
                                     </CommandList>
                                 </Command>
                             </PopoverContent>

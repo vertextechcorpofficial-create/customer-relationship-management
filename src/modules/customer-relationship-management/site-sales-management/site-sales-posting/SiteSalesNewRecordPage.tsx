@@ -35,9 +35,12 @@ export default function SiteSalesNewRecordPage() {
         getAccounts,
         searchProducts,
         customers: allCustomers,
+        hasMoreCustomers,
+        isLoadingMoreCustomers,
         fetchUtilityData,
         createInvoice,
-        searchCustomersAction
+        searchCustomersAction,
+        loadMoreCustomersAction
     } = useSiteSalesPosting();
 
     // Utility Data State
@@ -426,6 +429,9 @@ export default function SiteSalesNewRecordPage() {
                     <SiteSalesHeader
                         customers={allCustomers}
                         onSearchCustomers={searchCustomersAction}
+                        onLoadMoreCustomers={loadMoreCustomersAction}
+                        hasMoreCustomers={hasMoreCustomers}
+                        isLoadingMoreCustomers={isLoadingMoreCustomers}
                         selectedCustomer={selectedCustomer}
                         onCustomerSelect={handleCustomerSelect}
 
